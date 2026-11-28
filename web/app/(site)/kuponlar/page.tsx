@@ -16,10 +16,11 @@ interface DraftLeg {
   reliability: "high" | "medium" | "low"; home: string; away: string; kickoff_at: string; competition: { name: string };
 }
 interface Draft {
-  profile: "low" | "balanced" | "high" | "manual"; legs: DraftLeg[]; joint_probability: number; one_in: number | null;
+  profile: "low" | "balanced" | "high" | "manual" | "target"; legs: DraftLeg[]; joint_probability: number; one_in: number | null;
   monte_carlo: { runs: { n: number; p: number; std_error: number }[]; converged: boolean; note: string };
   assumption: string; risk: string; odds_note: string; disclaimer: string; params: Record<string, unknown>;
   candidates_considered?: number;
+  target?: { requested_odds: number; fair_odds: number | null; note: string };
 }
 interface SavedLeg { position: number; home: string; away: string; kickoff_at: string; label: string; probability: number; result: string; score: { home: number; away: number } | null }
 interface Saved { id: number; created_at: string; profile: string; status: string; joint_probability: number; legs: SavedLeg[] }
@@ -142,6 +143,33 @@ function DraftCard({ d, eyebrow, title, note, onSaved }: { d: Draft; eyebrow: st
   );
 }
 
+/** Hedef kazanç özeti: sanal tutar × model adil oranı ve dürüst tutma olasılığı. */
+function TargetSummary({ d, stake }: { d: Draft; stake: number }) {
+  const fair = d.target?.fair_odds ?? 0;
+  return (
+    <Card className="rise overflow-hidden">
+      <div className="grid gap-4 p-5 sm:grid-cols-3">
+        <div>
+          <div className="eyebrow mb-1">Sanal tutar</div>
+          <div className="num text-2xl font-semibold">{stake.toLocaleString("tr-TR")} ₺</div>
+        </div>
+        <div>
+          <div className="eyebrow mb-1">Model adil oranı</div>
+          <div className="mi-neon-num num text-2xl font-bold text-gold">{fair.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}</div>
+        </div>
+        <div>
+          <div className="eyebrow mb-1">Olası sanal dönüş</div>
+          <div className="mi-neon-num num text-2xl font-bold text-gold">{Math.round(stake * fair).toLocaleString("tr-TR")} ₺</div>
+        </div>
+      </div>
+      <div className="space-y-1.5 border-t border-line bg-bg-elevated px-5 py-3 text-[12px] text-text-2">
+        <p>Modele göre tutma olasılığı <strong className="num text-text">{pct(d.joint_probability, 1)}</strong>; yaklaşık her <strong className="num text-text">{d.one_in?.toFixed(0)}</strong> benzer kupondan 1'i tutar. Hiçbir maç kesin değildir.</p>
+        <p className="text-muted">{d.target?.note}</p>
+      </div>
+    </Card>
+  );
+}
+
 /** Maç sayfalarından "Kupona ekle" ile seçilenler. Olasılık sunucuda yeniden hesaplanır. */
 function Basket() {
   const legs = useBasket();
@@ -228,10 +256,18 @@ export default function CouponCenter() {
   const [profile, setProfile] = useState<Draft["profile"]>("balanced");
   const [size, setSize] = useState(3);
   const [markets, setMarkets] = useState<string[]>([]);
+  const [mode, setMode] = useState<"target" | "profile">("target");
+  const [stake, setStake] = useState("50");
+  const [goal, setGoal] = useState("1000");
+  const stakeN = Number(stake.replace(",", ".")) || 0;
+  const goalN = Number(goal.replace(",", ".")) || 0;
+  const targetOdds = stakeN > 0 ? goalN / stakeN : 0;
+  const targetOk = targetOdds >= 1.5 && targetOdds <= 1000;
   const generate = useMutation({
     mutationFn: (o?: { profile?: Draft["profile"]; size?: number; days?: number }) =>
       post<Draft>("/v1/coupons/generate", {
         date: today, days: o?.days ?? days, profile: o?.profile ?? profile, size: o?.size ?? size,
+        ...(mode === "target" && !o?.profile ? { target_odds: Math.round(targetOdds * 100) / 100 } : {}),
         ...(markets.length ? { markets } : {}),
       }),
   });
@@ -239,7 +275,7 @@ export default function CouponCenter() {
   const err = generate.error instanceof ApiError ? generate.error : null;
   /** Yetersiz aday: tek tıkla daha geniş ayarla yeniden dene (ayarlar da güncellenir). */
   const retry = (o: { profile?: Draft["profile"]; size?: number; days?: number }) => {
-    if (o.profile) setProfile(o.profile);
+    if (o.profile) { setProfile(o.profile); setMode("profile"); }
     if (o.size) setSize(o.size);
     if (o.days) setDays(o.days);
     generate.mutate(o);
@@ -262,8 +298,42 @@ export default function CouponCenter() {
       ) : (
         <div className="mt-6 grid gap-6 lg:grid-cols-[360px_1fr]">
           <Card className="h-fit">
-            <CardHeader eyebrow="Ayarlar" title="Kupon profili" />
+            <CardHeader eyebrow="Ayarlar" title="Kupon nasıl kurulsun?" />
+            <div className="mx-5 mt-4 grid grid-cols-2 gap-1 rounded-ctl border border-line bg-bg-elevated p-1" role="tablist" aria-label="Kupon türü">
+              {([["target", "Hedef kazanç"], ["profile", "Risk profili"]] as const).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)}
+                  className={cx("h-9 rounded-ctl text-[12.5px] font-semibold", mode === k ? "mi-btn-primary bg-gold text-accent-text" : "text-text-2 hover:text-text")}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <form className="space-y-5 p-5" onSubmit={(e) => { e.preventDefault(); generate.mutate(); }}>
+              {mode === "target" && (
+                <fieldset className="space-y-3">
+                  <legend className="mb-2 text-[13px] font-medium text-text-2">Sanal tutar ve hedef</legend>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block text-[12px] text-text-2">Sanal tutar (₺)
+                      <input inputMode="decimal" value={stake} onChange={(e) => setStake(e.target.value)} className="num mt-1 h-10 w-full rounded-ctl border border-line-strong bg-bg-elevated px-3 text-sm text-text" />
+                    </label>
+                    <label className="block text-[12px] text-text-2">Hedef dönüş (₺)
+                      <input inputMode="decimal" value={goal} onChange={(e) => setGoal(e.target.value)} className="num mt-1 h-10 w-full rounded-ctl border border-line-strong bg-bg-elevated px-3 text-sm text-text" />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[5, 10, 20, 50].map((x) => (
+                      <button key={x} type="button" onClick={() => setGoal(String(Math.round(stakeN * x)))} aria-pressed={Math.abs(targetOdds - x) < 0.01}
+                        className={cx("h-8 rounded-full px-3 text-[12px] font-medium", Math.abs(targetOdds - x) < 0.01 ? "bg-gold-soft text-gold" : "border border-line text-text-2")}>
+                        {x} kat
+                      </button>
+                    ))}
+                  </div>
+                  <p className={cx("text-[12px]", targetOk ? "text-text-2" : "text-red")}>
+                    {targetOk
+                      ? <>Hedef oran <strong className="num text-text">{targetOdds.toFixed(2)}</strong> · modele göre yaklaşık her <strong className="num text-text">{targetOdds.toFixed(0)}</strong> kupondan 1'i tutar.</>
+                      : "Hedef dönüş, tutarın 1,5 ile 1000 katı arasında olmalı."}
+                  </p>
+                </fieldset>
+              )}
               <fieldset>
                 <legend className="mb-2 text-[13px] font-medium text-text-2">Hangi maçlar?</legend>
                 <div className="flex gap-2">
@@ -274,6 +344,7 @@ export default function CouponCenter() {
                   ))}
                 </div>
               </fieldset>
+              {mode === "profile" && (<>
               <fieldset>
                 <legend className="mb-2 text-[13px] font-medium text-text-2">Risk profili</legend>
                 <div className="space-y-2">
@@ -294,6 +365,7 @@ export default function CouponCenter() {
                   {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} maç</option>)}
                 </select>
               </label>
+              </>)}
               <details className="group">
                 <summary className="cursor-pointer list-none text-[13px] font-medium text-text-2 hover:text-text">
                   Gelişmiş: piyasa seçimi <span className="text-muted">({markets.length ? `${markets.length} seçili` : "tümü"})</span>
@@ -307,7 +379,7 @@ export default function CouponCenter() {
                   ))}
                 </div>
               </details>
-              <Button type="submit" className="w-full" loading={generate.isPending}><Sparkles className="size-4" aria-hidden />Kupon oluştur</Button>
+              <Button type="submit" className="w-full" loading={generate.isPending} disabled={mode === "target" && !targetOk}><Sparkles className="size-4" aria-hidden />Kupon oluştur</Button>
             </form>
           </Card>
 
@@ -330,7 +402,10 @@ export default function CouponCenter() {
             ) : !d ? (
               <Card><Empty title="Profil seçip kupon oluşturun" icon={<Dice5 className="size-5" aria-hidden />}>Model, seçtiğiniz olasılık bandına uyan ve güvenilirliği yeterli maçlardan en olası seçimleri önerir. Kendi seçimlerinizi maç sayfasındaki <strong className="text-text">+</strong> düğmeleriyle de ekleyebilirsiniz.</Empty></Card>
             ) : (
-              <DraftCard key={generate.submittedAt} d={d} eyebrow={`${PROFILES.find((p) => p.key === d.profile)?.label} · ${d.legs.length} maç`} title="Önerilen kupon" note={`${d.candidates_considered} uygun maç tarandı`} />
+              <>
+                {d.target && <TargetSummary d={d} stake={stakeN} />}
+                <DraftCard key={generate.submittedAt} d={d} eyebrow={`${d.target ? "Hedef kazanç" : PROFILES.find((p) => p.key === d.profile)?.label} · ${d.legs.length} maç`} title="Önerilen kupon" note={`${d.candidates_considered} uygun maç tarandı`} />
+              </>
             )}
             <History />
           </div>

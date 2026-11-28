@@ -132,6 +132,9 @@ export function UpcomingPicks() {
           <h2 id="sirdaki-baslik" className="text-[24px] font-semibold tracking-tight">
             {!d ? "Sıradaki maçlar" : todayLeft > 0 ? `Bugün ${todayLeft} maç · sıradaki tahminler` : "Sıradaki maçların tahminleri"}
           </h2>
+          {mode === "strong" && (
+            <p className="mt-1 text-[13px] text-text-2">Modelin en yüksek olasılık verdiği seçimler. Hiçbir maç kesin (banko) değildir; yüzde ne kadar yüksekse o kadar olası.</p>
+          )}
           {d && todayLeft === 0 && d.next_match_day && (
             <p className="mt-1 text-[13px] text-text-2">
               Bugün başlamamış maç kalmadı. Sıradaki maç günü: <strong className="text-text">{dayLabel(d.next_match_day)}</strong>.
@@ -166,7 +169,7 @@ export function UpcomingPicks() {
               Yüzdeler modelin olasılığıdır, bahis oranı değildir.
             </span>
             <span className="flex gap-3">
-              <Link href="/kuponlar" className="inline-flex items-center gap-1 font-medium text-gold hover:underline">Bu maçlardan kupon oluştur <ArrowRight className="size-3.5" aria-hidden /></Link>
+              <Link href="/kuponlar" className="inline-flex items-center gap-1 font-medium text-gold hover:underline">Hedef kazançlı kupon (ör. 50 ₺ → 1.000 ₺) <ArrowRight className="size-3.5" aria-hidden /></Link>
               <Link href="/maclar" className="inline-flex items-center gap-1 font-medium text-gold hover:underline">Tüm tahminler <ArrowRight className="size-3.5" aria-hidden /></Link>
             </span>
           </div>

@@ -45,6 +45,7 @@ from mi_api.coupons.engine import (
     CouponError,
     Leg,
     build,
+    build_target,
     evaluate,
     fixture_joint,
     market,
@@ -77,6 +78,8 @@ class GenerateBody(BaseModel):
     days: int = Field(default=1, ge=1, le=7)  # başlangıç gününden itibaren kaç gün taranır
     profile: Literal["low", "balanced", "high"] = "balanced"
     size: int = Field(default=3, ge=1, le=10)
+    # Hedef oran modu: model adil oranı bu değere yakın kupon (ör. 20 → 50 ₺ ile 1.000 ₺).
+    target_odds: float | None = Field(default=None, ge=1.5, le=1000)
     competition_ids: list[int] | None = Field(default=None, max_length=50)
     markets: list[str] | None = Field(default=None, max_length=10)
 
@@ -88,7 +91,7 @@ class LegIn(BaseModel):
 
 
 class SaveBody(BaseModel):
-    profile: Literal["low", "balanced", "high", "manual"] = "manual"
+    profile: Literal["low", "balanced", "high", "manual", "target"] = "manual"
     legs: list[LegIn] = Field(min_length=1, max_length=20)
     params: dict[str, Any] = Field(default_factory=dict)
 
@@ -441,7 +444,8 @@ def create_coupons_router() -> APIRouter:
         access = await access_for(db, user.user.id, services.clock())
         if not access.allows("coupons.enabled"):
             raise plan_required("coupons.enabled")
-        if body.size > int(access.get("coupons.max_legs", 0)):
+        max_legs = int(access.get("coupons.max_legs", 0))
+        if body.target_odds is None and body.size > max_legs:
             raise ApiError(
                 403,
                 "plan_limit",
@@ -462,26 +466,40 @@ def create_coupons_router() -> APIRouter:
         candidates = await _candidates(
             db, start=start, end=end, now=now, competition_ids=body.competition_ids
         )
+        allowed = frozenset(body.markets) if body.markets else None
         try:
-            picks = build(
-                candidates,
-                profile=body.profile,
-                size=body.size,
-                markets=frozenset(body.markets) if body.markets else None,
-            )
+            if body.target_odds is not None:
+                picks = build_target(
+                    candidates, target=body.target_odds, max_legs=max_legs, markets=allowed
+                )
+            else:
+                picks = build(candidates, profile=body.profile, size=body.size, markets=allowed)
         except CouponError as exc:
             raise ApiError(422, exc.code, str(exc)) from exc
+        profile = "target" if body.target_odds is not None else body.profile
         draft = _draft(
             [(p.candidate, p.market.code, p.market.pick, p.probability) for p in picks],
-            body.profile,
+            profile,
         )
         draft["params"] = {
             "date": day.isoformat(),
             "days": body.days,
-            "size": body.size,
+            "size": len(picks) if body.target_odds is not None else body.size,
             "competition_ids": body.competition_ids,
             "markets": body.markets,
+            **({"target_odds": body.target_odds} if body.target_odds is not None else {}),
         }
+        if body.target_odds is not None:
+            jp = draft["joint_probability"]
+            draft["target"] = {
+                "requested_odds": body.target_odds,
+                "fair_odds": round(1 / jp, 2) if jp > 0 else None,
+                "note": (
+                    "Model adil oranı = 1 / birleşik olasılık. Bahis şirketlerinin oranları "
+                    "kâr payı nedeniyle genellikle daha düşüktür; gerçek oran verisi bağlı "
+                    "değil (M-G2)."
+                ),
+            }
         draft["candidates_considered"] = len(candidates)
         return draft
 
@@ -516,7 +534,7 @@ def create_coupons_router() -> APIRouter:
             params={
                 k: v
                 for k, v in body.params.items()
-                if k in ("date", "days", "size", "competition_ids", "markets")
+                if k in ("date", "days", "size", "competition_ids", "markets", "target_odds")
             },
             legs_count=len(legs),
             joint_probability=draft["joint_probability"],

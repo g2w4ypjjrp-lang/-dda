@@ -11,6 +11,7 @@ from mi_api.coupons.engine import (
     CouponError,
     Leg,
     build,
+    build_target,
     evaluate,
     fixture_joint,
     joint_probability,
@@ -196,3 +197,26 @@ def test_first_half_monte_carlo_and_unavailable() -> None:
             [Leg(3, market("ht_1x2", "draw"), closed), Leg(3, market("1x2", "home"), closed)]
         )
     assert fixture_joint([Leg(3, market("1x2", "home"), closed)]) > 0
+
+
+def test_target_odds_coupon_hits_requested_fair_odds() -> None:
+    """Hedef oran (ör. 50 ₺ → 1.000 ₺ = 20 kat): birleşik olasılık ≈ 1/20, seçimler güçlü (~%70)."""
+    rates = [(2.6, 0.6), (1.9, 0.8), (1.1, 1.0), (0.8, 1.9), (1.4, 1.3), (2.2, 0.9),
+             (1.0, 2.4), (1.6, 0.7), (1.2, 1.5), (2.0, 1.2), (0.9, 0.9), (1.7, 1.1)]  # fmt: skip
+    cands = [Candidate(i, 200 + i, probs(lam, mu), "medium") for i, (lam, mu) in enumerate(rates)]
+    for target in (5.0, 20.0, 50.0):
+        picks = build_target(cands, target=target, max_legs=12)
+        fair = 1 / math.prod(p.probability for p in picks)
+        assert target / 2 <= fair <= target * 2, (target, fair)
+        assert len({p.candidate.fixture_id for p in picks}) == len(picks)  # maç başına tek seçim
+    # 20 kat: ~9 seçim, her biri ortalama ~%70 (tek bir "sürpriz" maça yaslanmaz).
+    picks = build_target(cands, target=20.0, max_legs=12)
+    assert len(picks) == 9 and min(p.probability for p in picks) > 0.5
+    # Paket sınırı (6 maç): aynı hedefe daha az ama daha riskli seçimle ulaşılır.
+    six = build_target(cands, target=20.0, max_legs=6)
+    assert len(six) == 6 and 1 / math.prod(p.probability for p in six) >= 10
+    with pytest.raises(CouponError) as err:
+        build_target(cands, target=1.1, max_legs=6)
+    assert err.value.code == "bad_target"
+    with pytest.raises(CouponError):
+        build_target([], target=20.0, max_legs=6)

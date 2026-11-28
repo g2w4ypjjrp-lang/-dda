@@ -85,3 +85,23 @@ Testler: `test_coupons_api.py::test_upcoming_strongest_picks_respect_plan`. Bu t
 - En olası seçim, favorinin olasılığından düşük olamaz.
 - Başlamış maç listelenmez.
 - `days` üst sınırı aşılınca istek reddedilir.
+
+## 7. Hedef kazançlı kupon (2026-11-28)
+
+Kullanıcı isteği: "Yüksek oranlı maçlar ve banko maçlar; 50 TL'ye 1.000 TL verecek maçlar."
+
+- **Kupon Merkezi'nde yeni sekme "Hedef kazanç" (varsayılan sekme):**
+  - Sanal tutar ve hedef dönüş girilir; "5/10/20/50 kat" kısayolları vardır. 50 ₺ → 1.000 ₺ hedefi 20 kata karşılık gelir.
+  - `POST /v1/coupons/generate` yeni alan alır: `target_odds` (1,5–1000).
+  - Motor `build_target`, birleşik olasılığı 1/hedef olacak şekilde seçim yapar:
+    - Maç sayısı, her seçim ≈ %70 olacak biçimde belirlenir (paketin maç sınırıyla).
+    - Her maçta olasılığı gereken seçim başına olasılığa en yakın seçim alınır.
+    - Güvenilirliği orta veya yüksek olan tahminler önce kullanılır.
+  - Sonuçta model adil oranı, olası sanal dönüş ve **tutma olasılığı** gösterilir (ör. %5 = her 20 kupondan 1'i).
+  - Gerçek bahis oranları kâr payı nedeniyle genellikle daha düşüktür; oran verisi bağlı değildir (M-G2).
+- **Kupon kaydı:** Profil `target` olarak saklanır (geçiş 0015 profil denetimini genişletir). Kayıt yine değiştirilemez.
+- **"Banko":** Ana sayfadaki "En güçlü" sıralaması modelin en yüksek olasılık verdiği seçimleri gösterir. Arayüz ayrıca "hiçbir maç kesin (banko) değildir" diye yazar. Kazanç garantisi verilmez.
+
+Testler:
+- `test_coupon_engine.py::test_target_odds_coupon_hits_requested_fair_odds`: hedef 5, 20 ve 50 kat için adil oran hedefin yarısı ile iki katı arasında; 20 kat için 9 seçim kullanılıyor ve her seçim %50'nin üstünde; paket sınırı uygulanıyor; geçersiz hedef reddediliyor.
+- `test_coupons_api.py::test_target_odds_generate_and_save`: hedefle kupon üretilip `target` profiliyle kaydedilebiliyor.

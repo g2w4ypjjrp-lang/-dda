@@ -372,6 +372,62 @@ def strongest_pick(c: Candidate, codes: frozenset[str]) -> Pick | None:
     return best
 
 
+TARGET_LEG_P = 0.70  # hedef orana tercihen bu güçte (≈ %70) seçimlerle ulaşılır
+TARGET_MIN, TARGET_MAX = 1.5, 1000.0
+
+
+def build_target(
+    candidates: Sequence[Candidate],
+    *,
+    target: float,
+    max_legs: int,
+    markets: frozenset[str] | None = None,
+) -> list[Pick]:
+    """Model adil oranı hedefe (ör. 20 = 50 ₺ → 1.000 ₺) yakın kupon.
+
+    Hedef olasılık 1/target'tır; bu kupon modele göre yaklaşık her ``target`` denemeden birinde
+    tutar. Maç sayısı, her seçim ≈ %70 olacak şekilde seçilir (paket sınırıyla); her maçta olasılığı
+    gereken seçim başına olasılığa (q) en yakın seçim alınır, güvenilirliği yüksek olan öne geçer.
+    """
+    if not TARGET_MIN <= target <= TARGET_MAX:
+        raise CouponError(
+            "bad_target", f"Hedef oran {TARGET_MIN:g} ile {TARGET_MAX:g} arasında olmalı"
+        )
+    pool = [c for c in candidates if c.reliability in ("high", "medium")]
+    goal = 1.0 / target
+    n = min(max_legs, max(1, math.ceil(math.log(goal) / math.log(TARGET_LEG_P))))
+    if len(pool) < n:
+        pool = list(candidates)  # yetmiyorsa düşük güvenilirlikli tahminler de (rozetle gösterilir)
+    n = min(n, len(pool))
+    if n == 0:
+        raise CouponError(
+            "insufficient_candidates",
+            "Seçilen günlerde tahmini yayımlanmış ve henüz başlamamış maç yok. "
+            "Daha uzun bir gün aralığı seçin.",
+        )
+    q = goal ** (1.0 / n)
+    scored: list[tuple[float, Pick]] = []
+    for c in pool:
+        best: tuple[float, Pick] | None = None
+        for m in _DEFS:
+            if m.half or (markets and m.code not in markets):
+                continue
+            try:
+                p = fixture_joint([Leg(c.fixture_id, m, c.probabilities)])
+            except CouponError:
+                continue
+            gap = abs(p - q) / RELIABILITY_WEIGHT.get(c.reliability, 0.8)
+            if best is None or gap < best[0]:
+                best = (gap, Pick(c, m, p))
+        if best is not None:
+            scored.append(best)
+    scored.sort(key=lambda x: (x[0], -x[1].probability, x[1].candidate.fixture_id))
+    picks = [p for _, p in scored[:n]]
+    if len(picks) < n or not picks:
+        raise CouponError("insufficient_candidates", "Bu hedefe uygun yeterli seçim yok")
+    return picks
+
+
 def build(
     candidates: Sequence[Candidate],
     *,

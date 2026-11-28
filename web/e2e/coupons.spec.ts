@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { expectAccessible } from "./a11y";
 import { grantPlan } from "./support";
 
 const PASSWORD = "E2e-Guclu-Parola-2026";
@@ -21,8 +22,18 @@ test("kupon merkezi: giriş → kupon oluştur → kaydet → geçmiş", async (
   await page.getByRole("button", { name: "Giriş yap" }).click();
   await expect(page.getByRole("heading", { name: "Model tabanlı kupon oluşturucu" })).toBeVisible();
 
+  // Hedef kazanç modu (varsayılan): 50 ₺ → 1.000 ₺ = 20 kat; sonuç ya özet ya da açıklamalı uyarı.
+  await expect(page.getByRole("tab", { name: "Hedef kazanç" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "20 kat" }).click();
+  await expect(page.getByText(/Hedef oran 20\.00/)).toBeVisible();
+  await page.getByRole("button", { name: "7 gün" }).click();
+  await page.getByRole("button", { name: "Kupon oluştur" }).click();
+  await expect(page.getByText("Olası sanal dönüş").or(page.getByRole("alert").filter({ hasText: /tarandı|maç yok|uygun/ }))).toBeVisible();
+  await expectAccessible(page, "kupon hedef kazanç");
+
   // Demo verisinde hangi profilin uygun maç bulacağı modele bağlı: sırayla dene.
   let found = false;
+  await page.getByRole("tab", { name: "Risk profili" }).click();
   for (const day of ["Bugün", "3 gün"]) {
     await page.getByRole("button", { name: day, exact: true }).click();
     for (const profile of ["Dengeli", "Yüksek risk", "Düşük risk"]) {

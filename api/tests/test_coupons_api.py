@@ -333,3 +333,30 @@ async def test_upcoming_strongest_picks_respect_plan(
     async with new_client(app) as c:
         assert (await c.get("/v1/predictions/upcoming")).json()["total"] == 3
         assert (await c.get("/v1/predictions/upcoming?days=9")).status_code == 422
+
+
+async def test_target_odds_generate_and_save(
+    app: Any, sql: psycopg.Connection[Any], seeded: dict[str, Any]
+) -> None:
+    async with new_client(app) as c:
+        await member(c, sql, "hedef@ornek.com")
+        r = await c.post(
+            "/v1/coupons/generate", json={"date": "2026-11-20", "target_odds": 4, "profile": "low"}
+        )
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["profile"] == "target" and d["params"]["target_odds"] == 4
+        assert d["target"]["fair_odds"] == pytest.approx(1 / d["joint_probability"], abs=0.006)
+        assert 2 <= d["target"]["fair_odds"] <= 8 and "M-G2" in d["target"]["note"]
+        body = {
+            "profile": "target",
+            "params": d["params"],
+            "legs": [
+                {"prediction_id": x["prediction_id"], "market": x["market"], "pick": x["pick"]}
+                for x in d["legs"]
+            ],
+        }
+        saved = await c.post("/v1/coupons", json=body)
+        assert saved.status_code == 201, saved.text
+        assert saved.json()["profile"] == "target"
+        assert (await c.post("/v1/coupons/generate", json={"target_odds": 1.2})).status_code == 422
