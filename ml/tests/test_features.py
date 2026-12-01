@@ -71,3 +71,39 @@ def test_feature_values(matches: list[Match]) -> None:
     late = rows[-1].features
     assert 0 <= late["h_ppg_5"] <= 3 and late["h_rest_days"] <= 30
     assert late["d_ppg_5"] == pytest.approx(late["h_ppg_5"] - late["a_ppg_5"])
+
+
+def test_scenario_memory_features() -> None:
+    """Takım davranış hafızası: İY önde/geride senaryoları ve yarı gol ortalamaları gerçek
+    geçmiş maçlardan, yalnızca maçtan önce bilinenlerle hesaplanır."""
+    from datetime import UTC, datetime
+
+    t0 = datetime(2025, 1, 1, tzinfo=UTC)
+    games = []
+    # "A" ilk yarıyı 4 kez önde bitirip 3'ünü kazanıyor; 3 kez geride bitirip 2'sinde kaybetmiyor.
+    script = [((1, 0), (2, 0)), ((1, 0), (1, 1)), ((2, 1), (3, 1)), ((1, 0), (1, 0)),
+              ((0, 1), (1, 1)), ((0, 1), (0, 2)), ((0, 2), (2, 2))]  # fmt: skip
+    for k, ((hh, ha), (fh, fa)) in enumerate(script):
+        games.append(
+            Match(
+                t0 + timedelta(days=7 * k),
+                "A",
+                f"R{k}",
+                fh,
+                fa,
+                fixture_id=k + 1,
+                competition_id=1,
+                ht_home=hh,
+                ht_away=ha,
+            )
+        )
+    target = Match(t0 + timedelta(days=100), "A", "Z", -1, -1, fixture_id=99, competition_id=1)
+    f = build_features([*games, target], [target])[0].features
+    assert f["h_lead_hold"] == pytest.approx(3 / 4)
+    assert f["h_comeback"] == pytest.approx(2 / 3)
+    assert math.isnan(f["h_level_win"])  # berabere İY yok → örnek yetersiz, uydurulmaz
+    assert f["h_h1_gf_10"] == pytest.approx((1 + 1 + 2 + 1 + 0 + 0 + 0) / 7)
+    assert f["h_h2_gf_10"] == pytest.approx((1 + 0 + 1 + 0 + 1 + 0 + 2) / 7)
+    # Henüz oynanmamış (sonucu bilinmeyen) maç hafızaya girmez.
+    early = build_features([*games, target], [games[2]])[0].features
+    assert math.isnan(early["h_lead_hold"])  # yalnızca 2 önceki maç: örnek yetersiz

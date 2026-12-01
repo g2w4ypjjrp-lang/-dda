@@ -27,7 +27,7 @@ export interface UpcomingItem {
   one_x_two: { home: number; draw: number; away: number };
   favourite: { pick: "1" | "X" | "2"; probability: number };
   pick: { market: string; pick: string; label: string; probability: number };
-  decision?: { play: boolean; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string };
+  decision?: { play: boolean; verdict: "BANKO" | "ADAY" | "ELE"; candidate: string | null; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string };
 }
 export interface Upcoming {
   days: number;
@@ -42,6 +42,7 @@ export interface Upcoming {
 
 const REL = { high: { tone: "teal", label: "Güvenilirlik yüksek" }, medium: { tone: "cobalt", label: "Güvenilirlik orta" }, low: { tone: "neutral", label: "Güvenilirlik düşük" } } as const;
 const REL_W = { high: 1, medium: 0.95, low: 0.85 } as const;
+const VERDICT_RANK = { BANKO: 2, ADAY: 1, ELE: 0 } as const;
 
 export function useUpcoming(days = 7, limit = 60) {
   return useQuery({
@@ -95,9 +96,11 @@ function PickCard({ it, now }: { it: UpcomingItem; now: number }) {
         <div className="mt-4 rounded-ctl border border-line bg-bg-elevated px-3 py-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-text-2">Banko</span>
-            <span className={cx("rounded px-2 py-0.5 text-[11.5px] font-bold", it.decision.play ? "bg-teal-soft text-teal" : "bg-surface-3 text-text-2")}>{it.decision.play ? "OYNA" : "ELE"}</span>
+            <span className={cx("rounded px-2 py-0.5 text-[11.5px] font-bold", it.decision.verdict === "BANKO" ? "bg-teal-soft text-teal" : it.decision.verdict === "ADAY" ? "bg-amber-soft text-amber" : "bg-surface-3 text-text-2")}>{it.decision.verdict}</span>
           </div>
-          <div className={cx("mt-1 text-[17px] font-bold leading-tight", it.decision.banko === "ELE" ? "text-muted" : "mi-neon-num text-gold")}>{it.decision.banko}</div>
+          <div className={cx("mt-1 text-[17px] font-bold leading-tight", it.decision.banko === "ELE" && !it.decision.candidate ? "text-muted" : "mi-neon-num text-gold")}>
+            {it.decision.banko !== "ELE" ? it.decision.banko : it.decision.candidate ? `Aday: ${it.decision.candidate}` : "ELE"}
+          </div>
           <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
             <dt className="text-text-2">Skor</dt><dd className="num text-right font-semibold text-text">{it.decision.score}</dd>
             <dt className="text-text-2">KG</dt><dd className="text-right font-semibold text-text">{it.decision.btts}</dd>
@@ -133,7 +136,7 @@ export function UpcomingPicks() {
   const todayLeft = items.filter((i) => localDay(i.kickoff_local) === d?.today).length;
   const shown = mode === "soon"
     ? items.slice(0, 9)
-    : [...items].sort((a, b) => Number(!!b.decision?.play) - Number(!!a.decision?.play) || b.pick.probability * REL_W[b.reliability] - a.pick.probability * REL_W[a.reliability]).slice(0, 9);
+    : [...items].sort((a, b) => VERDICT_RANK[b.decision?.verdict ?? "ELE"] - VERDICT_RANK[a.decision?.verdict ?? "ELE"] || b.pick.probability * REL_W[b.reliability] - a.pick.probability * REL_W[a.reliability]).slice(0, 9);
   const basic = d && !d.markets.includes("total");
 
   return (

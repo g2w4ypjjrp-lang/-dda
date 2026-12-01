@@ -24,9 +24,9 @@ from mi_api.migrate import sync_url
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from mi_ml import jobs
+from mi_ml import jobs, memory
 from mi_ml.backtest import TrainConfig
-from mi_ml.pipeline import auto_promote, predict_scope, settle, train_scope
+from mi_ml.pipeline import auto_promote, predict_scope, train_scope
 from mi_ml.predict import Thresholds
 
 log = logging.getLogger("mi_ml")
@@ -47,7 +47,9 @@ def main(argv: list[str] | None = None) -> None:
     pr.add_argument("--competition-id", type=int, action="append", required=True)
     pr.add_argument("--horizon-days", type=int, default=7)
     pr.add_argument("--bootstrap", type=int, default=30)
-    sub.add_parser("settle", help="Biten maçların tahminlerini sonuçlandır")
+    sub.add_parser("settle", help="Biten maçları sonuçlandır, incele, hafızayı güncelle")
+    le = sub.add_parser("learn", help="Takım ve lig hafızasını yeniden hesapla")
+    le.add_argument("--force", action="store_true")
     sub.add_parser("predict-active", help="Şampiyon modeli olan tüm kapsamlar için tahmin yaz")
     args = parser.parse_args(argv)
 
@@ -109,7 +111,9 @@ def _run(args: argparse.Namespace, engine: Any, now: datetime) -> None:
                 )
             )
         elif args.command == "settle":
-            print(json.dumps({"settled": settle(session, now=now)}))
+            print(json.dumps(jobs.settle_all(engine, now), ensure_ascii=False))
+        elif args.command == "learn":
+            print(json.dumps(memory.learn(session, now=now, force=args.force), ensure_ascii=False))
         elif args.command == "retrain-all":
             print(json.dumps(jobs.retrain_all(engine, now, trials=args.trials), ensure_ascii=False))
         elif args.command == "predict-active":

@@ -35,9 +35,17 @@ from mi_api.context import (
 )
 from mi_api.errors import ApiError
 from mi_api.football.api import TR, tr_day_bounds
-from mi_api.football.models import Fixture
+from mi_api.football.models import Competition, Fixture, Team
 from mi_api.predictions import decision as protocol
-from mi_api.predictions.models import ModelVersion, Prediction, PredictionOutcome, TuningTrial
+from mi_api.predictions.models import (
+    LeagueProfile,
+    ModelVersion,
+    Prediction,
+    PredictionOutcome,
+    PredictionReview,
+    TeamProfile,
+    TuningTrial,
+)
 
 DISCLAIMER = (
     "Olasılıklar istatistiksel tahmindir; kesin sonuç veya kazanç garantisi değildir. "
@@ -65,9 +73,31 @@ def _version_brief(v: ModelVersion) -> dict[str, Any]:
     }
 
 
-def decision_for(p: Prediction, v: ModelVersion, referee: str | None = None) -> dict[str, Any]:
+async def latest_traits(db: AsyncSession, team_ids: set[int]) -> dict[int, list[dict[str, Any]]]:
+    """Takımların en güncel hafıza anlık görüntüsündeki davranış cümleleri."""
+    if not team_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(TeamProfile.team_id, TeamProfile.profile)
+            .where(TeamProfile.team_id.in_(team_ids))
+            .order_by(TeamProfile.team_id, TeamProfile.computed_at.desc(), TeamProfile.id.desc())
+            .ext(distinct_on(TeamProfile.team_id))
+        )
+    ).all()
+    return {tid: list(prof.get("traits") or []) for tid, prof in rows}
+
+
+def decision_for(
+    p: Prediction,
+    v: ModelVersion,
+    referee: str | None = None,
+    traits: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
     """A–Z protokolü kararları (ham, maçtan önce yazılmış tahmin kaydından)."""
     return protocol.decide(
+        similar=(p.data_snapshot or {}).get("similar"),
+        traits=traits,
         status=p.status,
         probabilities=p.probabilities,
         reliability=p.reliability,
@@ -86,8 +116,9 @@ def prediction_view(
     v: ModelVersion,
     outcome: PredictionOutcome | None,
     referee: str | None = None,
+    traits: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    decision = decision_for(p, v, referee)
+    decision = decision_for(p, v, referee, traits)
     if outcome is not None:
         ht = (
             (outcome.ht_home, outcome.ht_away)
@@ -148,7 +179,7 @@ def _latest_per_fixture() -> Any:
 async def _views(db: AsyncSession, ids_stmt: Any) -> list[dict[str, Any]]:
     rows = (
         await db.execute(
-            select(Prediction, ModelVersion, PredictionOutcome, Fixture.referee)
+            select(Prediction, ModelVersion, PredictionOutcome, Fixture)
             .join(ModelVersion, ModelVersion.id == Prediction.model_version_id)
             .join(Fixture, Fixture.id == Prediction.fixture_id)
             .outerjoin(PredictionOutcome, PredictionOutcome.prediction_id == Prediction.id)
@@ -156,7 +187,19 @@ async def _views(db: AsyncSession, ids_stmt: Any) -> list[dict[str, Any]]:
             .order_by(Prediction.kickoff_at, Prediction.fixture_id)
         )
     ).all()
-    return [prediction_view(p, v, o, ref) for p, v, o, ref in rows]
+    traits = await latest_traits(
+        db, {fx.home_team_id for *_, fx in rows} | {fx.away_team_id for *_, fx in rows}
+    )
+    return [
+        prediction_view(
+            p,
+            v,
+            o,
+            fx.referee,
+            {"home": traits.get(fx.home_team_id, []), "away": traits.get(fx.away_team_id, [])},
+        )
+        for p, v, o, fx in rows
+    ]
 
 
 def _calibration(rows: list[tuple[list[float], int]], bins: int = 10) -> list[dict[str, Any]]:
@@ -229,37 +272,171 @@ def redact(view: dict[str, Any], access: Access) -> dict[str, Any]:
     return view
 
 
-DECISION_KEYS = ("banko", "score", "btts", "first_half", "second_half", "total")
+DECISION_KEYS = ("banko", "candidate", "score", "btts", "first_half", "second_half", "total")
+PERIODS = {"day": 1, "week": 7, "month": 30}
+
+
+def _stats(reviews: list[PredictionReview]) -> dict[str, dict[str, int]]:
+    stats = {k: {"made": 0, "hit": 0} for k in DECISION_KEYS}
+    for r in reviews:
+        for k, ok in (r.results or {}).items():
+            if k in stats and ok is not None:
+                stats[k]["made"] += 1
+                stats[k]["hit"] += int(bool(ok))
+    return stats
 
 
 async def _decision_record(db: AsyncSession, since: Any) -> dict[str, Any]:
-    """Karar kartının geçmiş isabeti: yalnızca maçtan önce yazılmış ve sonuçlanmış kayıtlar.
+    """Karar kartının karnesi: maç başına bir inceleme (maçtan önceki son tahmin kaydı).
 
-    Kararlar kayıttan aynı kodla yeniden üretilir (``decision.VERSION``); ELE denen satır
-    sayılmaz. Sayılar gerçektir, örnek veri yoktur."""
-    rows = (
-        await db.execute(
-            select(Prediction, ModelVersion, PredictionOutcome)
-            .join(ModelVersion, ModelVersion.id == Prediction.model_version_id)
-            .join(PredictionOutcome, PredictionOutcome.prediction_id == Prediction.id)
-            .where(PredictionOutcome.settled_at >= since, Prediction.status == "published")
-        )
-    ).all()
-    stats = {k: {"made": 0, "hit": 0} for k in DECISION_KEYS}
-    played = 0
-    for p, v, o in rows:
-        d = decision_for(p, v)
-        played += bool(d["play"])
-        ht = (o.ht_home, o.ht_away) if o.ht_home is not None and o.ht_away is not None else None
-        for k, ok in protocol.evaluate(d, (o.home_goals, o.away_goals), ht).items():
-            if ok is not None:
-                stats[k]["made"] += 1
-                stats[k]["hit"] += int(ok)
+    İncelemeler maç sonrası bir kez yazılır ve değiştirilemez (``ml_prediction_reviews``);
+    ELE denen satırlar sayılmaz. Sayılar gerçektir, örnek veri yoktur."""
+    reviews = list(
+        (
+            await db.execute(select(PredictionReview).where(PredictionReview.reviewed_at >= since))
+        ).scalars()
+    )
     return {
         "version": protocol.VERSION,
-        "settled": len(rows),
-        "played": played,
-        "stats": stats,
+        "settled": len(reviews),
+        "played": sum(r.verdict == "BANKO" for r in reviews),
+        "candidates": sum(r.verdict == "ADAY" for r in reviews),
+        "stats": _stats(reviews),
+    }
+
+
+async def learning_report(db: AsyncSession, now: Any, period: str) -> dict[str, Any]:
+    """Günlük / haftalık / aylık öğrenme raporu (yalnızca sonuçlanmış gerçek maçlar)."""
+    since = now - timedelta(days=PERIODS[period])
+    rows = (
+        await db.execute(
+            select(PredictionReview, Fixture, Competition.name, PredictionOutcome)
+            .join(Fixture, Fixture.id == PredictionReview.fixture_id)
+            .join(Competition, Competition.id == PredictionReview.competition_id)
+            .join(
+                PredictionOutcome,
+                PredictionOutcome.prediction_id == PredictionReview.prediction_id,
+            )
+            .where(PredictionReview.reviewed_at >= since)
+        )
+    ).all()
+    reviews = [r for r, *_ in rows]
+    by_league: dict[str, list[PredictionReview]] = {}
+    by_team: dict[int, list[PredictionReview]] = {}
+    by_ht: dict[str, list[PredictionReview]] = {}
+    errors: dict[str, int] = {}
+    briers, lls = [], []
+    for r, fx, comp, o in rows:
+        by_league.setdefault(comp, []).append(r)
+        for t in (fx.home_team_id, fx.away_team_id):
+            by_team.setdefault(t, []).append(r)
+        ht = (r.actual or {}).get("ht")
+        state = (
+            "veri yok"
+            if not ht
+            else "İY ev sahibi önde"
+            if ht[0] > ht[1]
+            else "İY berabere"
+            if ht[0] == ht[1]
+            else "İY deplasman önde"
+        )
+        by_ht.setdefault(state, []).append(r)
+        for e in r.errors or []:
+            errors[e["category"]] = errors.get(e["category"], 0) + 1
+        if o.brier is not None and o.log_loss is not None:
+            briers.append(o.brier)
+            lls.append(o.log_loss)
+    names = (
+        dict((await db.execute(select(Team.id, Team.name).where(Team.id.in_(by_team)))).all())
+        if by_team
+        else {}
+    )
+
+    def picks(rs: list[PredictionReview]) -> dict[str, int]:
+        st = _stats(rs)
+        return {
+            "matches": len(rs),
+            "banko_made": st["banko"]["made"],
+            "banko_hit": st["banko"]["hit"],
+            "candidate_made": st["candidate"]["made"],
+            "candidate_hit": st["candidate"]["hit"],
+            "score_hit": st["score"]["hit"],
+            "total_made": st["total"]["made"],
+            "total_hit": st["total"]["hit"],
+        }
+
+    teams: list[dict[str, Any]] = [
+        {"team_id": t, "name": names.get(t, str(t)), **picks(rs)}
+        for t, rs in by_team.items()
+        if len(rs) >= 3
+    ]
+    graded = [t for t in teams if t["banko_made"] + t["total_made"] >= 3]
+
+    def rate(t: dict[str, Any]) -> float:
+        made = t["banko_made"] + t["total_made"]
+        return (t["banko_hit"] + t["total_hit"]) / made if made else 0.0
+
+    graded.sort(key=rate, reverse=True)
+    return {
+        "period": period,
+        "since": since.isoformat(),
+        "matches": len(reviews),
+        "verdicts": {v: sum(r.verdict == v for r in reviews) for v in ("BANKO", "ADAY", "ELE")},
+        "stats": _stats(reviews),
+        "leagues": [{"name": k, **picks(v)} for k, v in sorted(by_league.items())],
+        "scenarios": [{"name": k, **picks(v)} for k, v in sorted(by_ht.items())],
+        "errors": sorted(
+            ({"category": k, "count": v} for k, v in errors.items()), key=lambda e: -e["count"]
+        ),
+        "teams_best": graded[:5],
+        "teams_worst": list(reversed(graded[-5:])) if len(graded) > 5 else [],
+        "model": {
+            "brier": sum(briers) / len(briers) if briers else None,
+            "log_loss": sum(lls) / len(lls) if lls else None,
+            "uniform_log_loss": math.log(3),
+        },
+        "roi": None,
+        "clv": None,
+        "odds_note": "ROI ve CLV için lisanslı oran verisi gerekir (M-G2); bağlı değil, "
+        "uydurma değer gösterilmez.",
+    }
+
+
+async def team_profile_view(db: AsyncSession, team_id: int) -> dict[str, Any]:
+    team = await db.get(Team, team_id)
+    if team is None:
+        raise ApiError(404, "not_found", "Takım bulunamadı")
+    row = (
+        await db.execute(
+            select(TeamProfile)
+            .where(TeamProfile.team_id == team_id)
+            .order_by(TeamProfile.computed_at.desc(), TeamProfile.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    snapshots = (
+        await db.execute(
+            select(func.count()).select_from(TeamProfile).where(TeamProfile.team_id == team_id)
+        )
+    ).scalar_one()
+    league = None
+    if row is not None and row.profile.get("league_id"):
+        league = (
+            await db.execute(
+                select(LeagueProfile.profile)
+                .where(LeagueProfile.competition_id == row.profile["league_id"])
+                .order_by(LeagueProfile.computed_at.desc(), LeagueProfile.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    return {
+        "team": {"id": team.id, "name": team.name, "logo_url": team.logo_url},
+        "data_status": "ok" if row is not None else "no_profile",
+        "computed_at": row.computed_at.isoformat() if row else None,
+        "as_of": row.as_of.isoformat() if row else None,
+        "snapshots": snapshots,
+        "profile": row.profile if row else None,
+        "league": league,
     }
 
 
@@ -281,6 +458,18 @@ def create_predictions_router() -> APIRouter:
         access = await access_for(db, user.user.id if user else None, services.clock())
         items = [redact(v, access) for v in await _views(db, ids.subquery().select())]
         return {"date": local_day.isoformat(), "items": items, "disclaimer": DISCLAIMER}
+
+    @router.get("/v1/predictions/report")
+    async def report(
+        db: DbDep,
+        services: ServicesDep,
+        period: Annotated[str, Query(pattern="^(day|week|month)$")] = "week",
+    ) -> dict[str, Any]:
+        return await learning_report(db, services.clock(), period)
+
+    @router.get("/v1/football/teams/{team_id}/profile")
+    async def team_profile(team_id: int, db: DbDep) -> dict[str, Any]:
+        return await team_profile_view(db, team_id)
 
     @router.get("/v1/predictions/fixtures/{fixture_id}")
     async def fixture_prediction(

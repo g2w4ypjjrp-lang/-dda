@@ -20,11 +20,12 @@ from typing import Any
 
 from mi_api.coupons.engine import Candidate, strongest_pick
 
-VERSION = 1
+VERSION = 2  # 2: BANKO / ADAY / ELE kararı, aday seçim, kısa gerekçe
 ELE = "ELE"
 
 # Eşikler (olasılık, arka planda).
-BANKO_MIN_P = 0.75
+BANKO_MIN_P = 0.85  # 0.75 ile maçların ~%98i "banko" oluyordu (1.5 Üst, 3.5 Alt): anlamsız
+ADAY_MIN_P = 0.78  # banko eşiğinin altında ama izlenmeye değer seçim
 KG_MIN_P = 0.60
 TOTAL_MIN_P = 0.60
 TOTAL_SAFE_P = 0.75
@@ -183,6 +184,40 @@ def contradictions(
     return out
 
 
+# --- Kısa gerekçe ---------------------------------------------------------------------------------
+
+
+def summary(
+    features: dict[str, Any],
+    one_x_two: dict[str, float],
+    similar: dict[str, Any] | None,
+    traits: dict[str, list[dict[str, Any]]] | None,
+) -> list[str]:
+    """Kısa gerekçe: form, güç farkı, benzer maçlar ve takım hafızası (yüzdesiz, sayılarla)."""
+    out: list[str] = []
+    hp, ap = _num(features, "h_ppg_5"), _num(features, "a_ppg_5")
+    if hp is not None and ap is not None:
+        out.append(f"Son 5 maç: ev sahibi maç başı {hp:.1f} puan, deplasman {ap:.1f} puan.")
+    elo = _num(features, "elo_diff")
+    if elo is not None and abs(elo) >= 40:
+        side = "ev sahibi" if elo > 0 else "deplasman"
+        out.append(f"Güç farkı {side} lehine (Elo farkı {abs(elo):.0f}).")
+    elif elo is not None:
+        out.append("Takımların güçleri birbirine yakın.")
+    if similar and similar.get("n"):
+        n = similar["n"]
+        weak = " (zayıf kanıt)" if similar.get("strength") != "güçlü" else ""
+        out.append(
+            f"Benzer koşullardaki {n} geçmiş maç: {similar['home_won']} ev sahibi galibiyeti, "
+            f"{similar['drawn']} beraberlik, {similar['away_won']} deplasman galibiyeti; "
+            f"{similar['over25']} maçta 2.5 üst{weak}."
+        )
+    for side, label in (("home", "Ev sahibi"), ("away", "Deplasman")):
+        for t in ((traits or {}).get(side) or [])[:2]:
+            out.append(f"{label}: {t['text']}")
+    return out
+
+
 # --- Karar ---------------------------------------------------------------------------------------
 
 
@@ -198,6 +233,8 @@ def decide(
     components: dict[str, Any] | None = None,
     referee: str | None = None,
     fixture_id: int = 0,
+    similar: dict[str, Any] | None = None,
+    traits: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     features = features or {}
     dq = data_quality or {}
@@ -218,6 +255,9 @@ def decide(
         skipped = {"value": ELE, "reason": reasons[0]}
         return {
             "version": VERSION,
+            "verdict": "ELE",
+            "candidate": None,
+            "summary": [],
             "play": False,
             "decisions": {
                 k: dict(skipped)
@@ -242,9 +282,18 @@ def decide(
         return {"value": value, "reason": reason}
 
     # 1) BANKO: en güçlü tek seçim; eşik + çekirdek veri + çelişki yok.
+    #    ADAY: çekirdek veri sağlam, seçim banko eşiğinin biraz altında (izlenir, ayrıca sayılır).
     pick = strongest_pick(Candidate(0, fixture_id, probs, reliability, {}), BANKO_CODES)
+    candidate: dict[str, Any] | None = None
     if pick is None or pick.probability < BANKO_MIN_P:
         banko = line(ELE, "Hiçbir seçim banko eşiğini geçmiyor.")
+        if pick is not None and pick.probability >= ADAY_MIN_P and not reasons:
+            candidate = {
+                "value": pick.market.label,
+                "market": pick.market.code,
+                "pick": pick.market.pick,
+            }
+            banko["reason"] = f"Banko eşiğinin altında; aday seçim: {pick.market.label}."
     elif reasons:
         banko = line(ELE, reasons[0])
     else:
@@ -293,8 +342,12 @@ def decide(
     play = banko["value"] != ELE
     if not play and not reasons:
         reasons.append(banko["reason"] or "Banko seçim yok.")
+    verdict = "BANKO" if play else "ADAY" if candidate else "ELE"
     return {
         "version": VERSION,
+        "verdict": verdict,
+        "candidate": candidate,
+        "summary": summary(features, one_x_two, similar, traits),
         "play": play,
         "decisions": {
             "banko": banko,
@@ -338,6 +391,8 @@ def evaluate(
     out["banko"] = (
         None if b["value"] == ELE else bool(market(b["market"], b["pick"]).predicate(h, a, -1, -1))
     )
+    c = decision.get("candidate")
+    out["candidate"] = bool(market(c["market"], c["pick"]).predicate(h, a, -1, -1)) if c else None
     out["score"] = d["score"].get("home") == h and d["score"].get("away") == a
     kg = d["btts"]["value"]
     out["btts"] = None if kg == ELE else ((h > 0 and a > 0) == (kg == "KG VAR"))

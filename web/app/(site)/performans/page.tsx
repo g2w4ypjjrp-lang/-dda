@@ -1,12 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ReferenceLine } from "recharts";
 
 import { Card, CardHeader, Empty, ErrorState, Skeleton, Stat } from "@/components/ui";
 import { api } from "@/lib/api";
 import { num, pct } from "@/lib/format";
-import type { DecisionKey, Performance } from "@/lib/types";
+import type { DecisionKey, LearningReport, Performance, ReviewPicks } from "@/lib/types";
 
 const METHOD = [
   { t: "Zaman sıralı test", d: "Model, ayar seçiminde hiç kullanılmamış sonraki dönemde ölçülür; geçmişe bakarak kendini kandıramaz." },
@@ -15,9 +16,66 @@ const METHOD = [
   { t: "Kalibrasyon", d: "\"%60\" dediğimiz maçların yaklaşık %60'ı gerçekleşmeli. Grafikteki noktalar köşegene ne kadar yakınsa o kadar iyi." },
 ];
 
-const DECISION_LABELS: Record<DecisionKey, string> = {
-  banko: "Banko", score: "Direkt skor", btts: "KG var / yok", first_half: "İlk yarı", second_half: "İkinci yarı", total: "Toplam gol",
+const DECISION_LABELS: Record<DecisionKey | "candidate", string> = {
+  banko: "Banko", candidate: "Aday", score: "Direkt skor", btts: "KG var / yok", first_half: "İlk yarı", second_half: "İkinci yarı", total: "Toplam gol",
 };
+const PERIODS = [{ key: "day", label: "Günlük" }, { key: "week", label: "Haftalık" }, { key: "month", label: "Aylık" }] as const;
+
+function hits(made: number, hit: number) {
+  return made ? `${hit}/${made}` : "—";
+}
+
+/** Öğrenme raporu: lig, senaryo, takım ve hata kategorisi bazında (yalnızca gerçek sonuçlar). */
+function LearningReportSection() {
+  const [period, setPeriod] = useState<"day" | "week" | "month">("week");
+  const q = useQuery({ queryKey: ["report", period], queryFn: () => api<LearningReport>(`/v1/predictions/report?period=${period}`) });
+  const r = q.data;
+  const table = (rows: ReviewPicks[], empty: string) =>
+    rows.length ? (
+      <table className="mi-table w-full text-[12.5px]">
+        <thead><tr className="text-left text-text-2"><th className="px-4 py-2 font-medium">Ad</th><th className="px-2 py-2 font-medium">Maç</th><th className="px-2 py-2 font-medium">Banko</th><th className="px-2 py-2 font-medium">Aday</th><th className="px-2 py-2 font-medium">Toplam gol</th><th className="px-2 py-2 font-medium">Skor</th></tr></thead>
+        <tbody>{rows.map((x) => (
+          <tr key={x.name} className="border-t border-line"><td className="px-4 py-2">{x.name}</td><td className="num px-2">{x.matches}</td><td className="num px-2">{hits(x.banko_made, x.banko_hit)}</td><td className="num px-2">{hits(x.candidate_made, x.candidate_hit)}</td><td className="num px-2">{hits(x.total_made, x.total_hit)}</td><td className="num px-2">{x.score_hit}</td></tr>
+        ))}</tbody>
+      </table>
+    ) : <p className="px-5 py-4 text-[12.5px] text-text-2">{empty}</p>;
+  return (
+    <Card className="mt-6">
+      <CardHeader eyebrow="Öğrenme raporu" title="Tahmin ve hata analizi"
+        action={
+          <div className="flex gap-1" role="tablist" aria-label="Dönem">
+            {PERIODS.map((p) => (
+              <button key={p.key} type="button" role="tab" aria-selected={period === p.key} onClick={() => setPeriod(p.key)}
+                className={period === p.key ? "h-8 rounded-ctl bg-text px-3 text-[12px] font-medium text-bg" : "h-8 rounded-ctl border border-line px-3 text-[12px] font-medium text-text-2"}>{p.label}</button>
+            ))}
+          </div>
+        } />
+      {q.isLoading ? <Skeleton className="m-5 h-40" /> : !r ? null : r.matches === 0 ? (
+        <Empty title="Bu dönemde sonuçlanmış maç yok">Maçlar bittikçe her tahmin incelenir; kararlar, hatalar ve nedenleri burada raporlanır.</Empty>
+      ) : (
+        <div className="space-y-5 p-5">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="rounded-ctl border border-line bg-bg-elevated px-4 py-3"><div className="text-[11px] uppercase tracking-[0.1em] text-text-2">İncelenen maç</div><div className="num text-[22px] font-bold">{r.matches}</div></div>
+            {(["BANKO", "ADAY", "ELE"] as const).map((v) => (
+              <div key={v} className="rounded-ctl border border-line bg-bg-elevated px-4 py-3"><div className="text-[11px] uppercase tracking-[0.1em] text-text-2">Karar: {v}</div><div className="num text-[22px] font-bold">{r.verdicts[v]}</div></div>
+            ))}
+          </div>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-ctl border border-line"><div className="border-b border-line px-4 py-2 text-[12.5px] font-semibold">Lig bazında</div>{table(r.leagues, "Veri yok.")}</div>
+            <div className="rounded-ctl border border-line"><div className="border-b border-line px-4 py-2 text-[12.5px] font-semibold">Senaryo bazında (ilk yarı durumu)</div>{table(r.scenarios, "Veri yok.")}</div>
+            <div className="rounded-ctl border border-line"><div className="border-b border-line px-4 py-2 text-[12.5px] font-semibold">En isabetli takımlar</div>{table(r.teams_best, "En az 3 değerlendirilmiş maçı olan takım yok.")}</div>
+            <div className="rounded-ctl border border-line"><div className="border-b border-line px-4 py-2 text-[12.5px] font-semibold">Hata kategorileri</div>
+              {r.errors.length ? (
+                <ul className="divide-y divide-line text-[12.5px]">{r.errors.map((e) => <li key={e.category} className="flex justify-between px-4 py-2"><span>{e.category}</span><span className="num font-semibold">{e.count}</span></li>)}</ul>
+              ) : <p className="px-4 py-3 text-[12.5px] text-text-2">Hata kaydı yok.</p>}
+            </div>
+          </div>
+          <p className="text-[11.5px] text-text-2">ROI ve CLV: {r.odds_note}</p>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 /** Karar kartının karnesi: kaç karar verildi, kaçı tuttu (ELE denenler sayılmaz). */
 function DecisionRecord({ d }: { d: NonNullable<Performance["decisions"]> }) {
@@ -27,8 +85,8 @@ function DecisionRecord({ d }: { d: NonNullable<Performance["decisions"]> }) {
       {d.settled === 0 ? (
         <Empty title="Henüz sonuçlanmış karar yok">Maçlar bittikçe her kararın tutup tutmadığı burada sayılır. Örnek veya tahmini rakam gösterilmez.</Empty>
       ) : (
-        <div className="grid gap-4 p-5 sm:grid-cols-3 lg:grid-cols-6">
-          {(Object.keys(DECISION_LABELS) as DecisionKey[]).map((k) => {
+        <div className="grid gap-4 p-5 sm:grid-cols-4 lg:grid-cols-7">
+          {(Object.keys(DECISION_LABELS) as (DecisionKey | "candidate")[]).map((k) => {
             const s = d.stats[k];
             return (
               <div key={k} className="rounded-ctl border border-line bg-bg-elevated px-4 py-3">
@@ -57,6 +115,7 @@ export default function PerformancePage() {
       </p>
 
       {d?.decisions && <DecisionRecord d={d.decisions} />}
+      <LearningReportSection />
 
       {q.isLoading ? (
         <Skeleton className="mt-6 h-72" />

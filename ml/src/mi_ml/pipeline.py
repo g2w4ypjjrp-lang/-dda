@@ -24,9 +24,10 @@ from mi_api.predictions.models import ModelVersion, Prediction, PredictionOutcom
 from sqlalchemy import exists, select, text, update
 from sqlalchemy.orm import Session
 
-from mi_ml import halftime
+from mi_ml import halftime, similar
 from mi_ml.backtest import TrainConfig, TrainingResult, summary, train
 from mi_ml.data import load_played, load_targets
+from mi_ml.features import build_features
 from mi_ml.metrics import CLASSES, outcome_label
 from mi_ml.models import ScoreModel
 from mi_ml.predict import Thresholds, load_version, predict
@@ -210,6 +211,12 @@ def predict_scope(
         context=context,
         thresholds=thresholds,
     )
+    # Benzer maç bulucu: geçmişte benzer koşullardaki maçların gerçek sonuçları (yardımcı kanıt).
+    targets_m = [t.match for t in targets]
+    similar_rows = similar.find(
+        build_features(history), build_features([*history, *targets_m], targets_m)
+    )
+    similar_by_fixture = {t.fixture.id: sim for t, sim in zip(targets, similar_rows, strict=True)}
     snapshot_base = {
         "model_version_id": version.id,
         "model_trained_until": version.trained_until.isoformat(),
@@ -244,7 +251,11 @@ def predict_scope(
             abstain_reasons=rec.abstain_reasons,
             features=rec.features,
             feature_hash=rec.feature_hash,
-            data_snapshot={**snapshot_base, **context[rec.fixture_id]},
+            data_snapshot={
+                **snapshot_base,
+                **context[rec.fixture_id],
+                "similar": similar_by_fixture.get(rec.fixture_id),
+            },
         )
         session.add(pred)
         written.append(pred)

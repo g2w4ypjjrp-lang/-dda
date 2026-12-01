@@ -19,6 +19,7 @@ const ROWS: { key: DecisionKey; label: string }[] = [
   { key: "total", label: "Toplam gol" },
 ];
 const STATUS_TONE = { var: "teal", kısmi: "amber", yok: "neutral" } as const;
+const VERDICT_TONE = { BANKO: "bg-teal-soft text-teal", ADAY: "bg-amber-soft text-amber", ELE: "bg-surface-3 text-text-2" } as const;
 
 export const isDecision = (d: Prediction["decision"]): d is Decision => !!d && !("locked" in d);
 
@@ -49,11 +50,17 @@ export function DecisionCard({ d }: { d: Decision }) {
         eyebrow="A–Z araştırma protokolü"
         title="Karar kartı"
         action={
-          <span className={cx("mi-neon-num rounded-ctl px-3 py-1 text-[13px] font-bold tracking-wide", d.play ? "bg-teal-soft text-teal" : "bg-surface-3 text-text-2")}>
-            {d.play ? "OYNA" : "ELE"}
+          <span className={cx("mi-neon-num rounded-ctl px-3 py-1 text-[13px] font-bold tracking-wide", VERDICT_TONE[d.verdict])}>
+            KARAR: {d.verdict}
           </span>
         }
       />
+      {d.summary.length > 0 && (
+        <div className="px-5 pt-3">
+          <div className="mb-1 text-[11px] font-medium uppercase tracking-[0.12em] text-text-2">Kısa gerekçe</div>
+          <ul className="list-disc space-y-1 pl-5 text-[12.5px] leading-relaxed text-text-2">{d.summary.map((t) => <li key={t}>{t}</li>)}</ul>
+        </div>
+      )}
       <dl className="mt-3 divide-y divide-line border-y border-line">
         {ROWS.map((r) => {
           const line = d.decisions[r.key];
@@ -69,11 +76,18 @@ export function DecisionCard({ d }: { d: Decision }) {
             </div>
           );
         })}
+        {d.candidate && (
+          <div className="grid grid-cols-[minmax(0,9.5rem)_1fr_auto] items-center gap-3 px-5 py-3">
+            <dt className="text-[12px] font-medium uppercase tracking-[0.08em] text-text-2">Aday seçim</dt>
+            <dd className="num text-[16px] font-bold text-text">{d.candidate.value}</dd>
+            <dd><ResultMark ok={d.results?.candidate} /></dd>
+          </div>
+        )}
       </dl>
       {!d.play && d.play_reasons.length > 0 && (
         <div className="flex items-start gap-2 px-5 py-3 text-[12.5px] text-text-2">
           <CircleSlash className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
-          <span><strong className="text-text">Maç elendi:</strong> {d.play_reasons.join(" ")}</span>
+          <span><strong className="text-text">{d.verdict === "ADAY" ? "Banko değil, aday:" : "Maç elendi:"}</strong> {d.play_reasons.join(" ")}</span>
         </div>
       )}
       {d.contradictions.length > 0 && (

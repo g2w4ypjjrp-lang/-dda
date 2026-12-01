@@ -89,12 +89,15 @@ export interface DecisionLine { value: string; reason?: string | null; market?: 
 export type DecisionKey = "banko" | "score" | "btts" | "first_half" | "second_half" | "total";
 export interface Decision {
   version: number;
+  verdict: "BANKO" | "ADAY" | "ELE";
+  candidate: { value: string; market: string; pick: string } | null;
+  summary: string[];
   play: boolean;
   decisions: Record<DecisionKey, DecisionLine>;
   play_reasons: string[];
   coverage: { key: string; title: string; status: "var" | "kısmi" | "yok"; note: string }[];
   contradictions: string[];
-  results?: Record<DecisionKey, boolean | null>;
+  results?: Partial<Record<DecisionKey | "candidate", boolean | null>>;
 }
 export interface DecisionLocked { locked: true; label: string; required_plan: string | null }
 
@@ -132,7 +135,7 @@ export interface Performance {
   uniform_log_loss?: number;
   reliability?: { bin_low: number; bin_high: number; mean_confidence: number; observed_rate: number; count: number }[];
   first_half?: { settled: number; brier: number; log_loss: number } | null;
-  decisions?: { version: number; settled: number; played: number; stats: Record<DecisionKey, { made: number; hit: number }> };
+  decisions?: { version: number; settled: number; played: number; candidates: number; stats: Record<DecisionKey | "candidate", { made: number; hit: number }> };
 }
 
 export interface Me {
@@ -205,4 +208,41 @@ export interface BillingMe {
   subscriptions: SubscriptionInfo[];
   orders: Order[];
   sales: Sales;
+}
+
+export interface ReviewPicks { name: string; matches: number; banko_made: number; banko_hit: number; candidate_made: number; candidate_hit: number; score_hit: number; total_made: number; total_hit: number }
+export interface LearningReport {
+  period: "day" | "week" | "month";
+  since: string;
+  matches: number;
+  verdicts: Record<"BANKO" | "ADAY" | "ELE", number>;
+  stats: Record<DecisionKey | "candidate", { made: number; hit: number }>;
+  leagues: ReviewPicks[];
+  scenarios: ReviewPicks[];
+  errors: { category: string; count: number }[];
+  teams_best: (ReviewPicks & { team_id: number })[];
+  teams_worst: (ReviewPicks & { team_id: number })[];
+  model: { brier: number | null; log_loss: number | null; uniform_log_loss: number };
+  roi: null; clv: null; odds_note: string;
+}
+export interface Block { n: number; won?: number; drawn?: number; lost?: number; ppg?: number; gf?: number; ga?: number }
+export interface TeamProfileView {
+  team: { id: number; name: string; logo_url: string | null };
+  data_status: "ok" | "no_profile";
+  computed_at: string | null;
+  as_of: string | null;
+  snapshots: number;
+  profile: null | {
+    matches: number;
+    home: Block; away: Block;
+    halves: { n: number; h1_gf?: number; h1_ga?: number; h2_gf?: number; h2_ga?: number };
+    scenarios: Record<"ht_lead" | "ht_lead2" | "ht_level" | "ht_trail" | "ht_trail2", Block> & { conceded_h1: { n: number; scored_h2: number }; blank_h1: { n: number; scored_h2: number } };
+    strength: Record<"strong" | "similar" | "weak", Block>;
+    rest: Record<"short" | "normal" | "long", Block>;
+    seasons: Record<string, Block>;
+    goals: { n: number; btts: number; over25: number; clean_sheets: number; failed_to_score: number };
+    traits: { key: string; text: string; n: number }[];
+    unavailable: string[];
+  };
+  league: null | { matches: number; avg_goals: number | null };
 }

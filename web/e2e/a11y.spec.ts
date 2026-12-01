@@ -12,7 +12,11 @@ test("erişilebilirlik: herkese açık sayfalar", async ({ page }) => {
   test.setTimeout(180_000);
   const fixture = (await (await page.request.get("/v1/football/fixtures?status=finished&limit=1")).json()).items?.[0];
   const league = (await (await page.request.get("/v1/football/competitions")).json()).items?.[0];
-  const pages = [...PUBLIC, ...(fixture ? [`/maclar/${fixture.id}`] : []), ...(league ? [`/ligler/${league.id}`] : [])];
+  const pages = [
+    ...PUBLIC,
+    ...(fixture ? [`/maclar/${fixture.id}`, `/takimlar/${fixture.home.id}`] : []),
+    ...(league ? [`/ligler/${league.id}`] : []),
+  ];
   for (const p of pages) {
     await page.goto(p);
     await expectAccessible(page, p);

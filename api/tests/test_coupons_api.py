@@ -331,7 +331,11 @@ async def test_upcoming_strongest_picks_respect_plan(
         assert {i["pick"]["market"] for i in d["items"]} <= set(d["markets"])
         # A–Z karar kartı özeti (yalnızca piyasa hakkıyla): yedi karar, yüzdesiz.
         dec = d["items"][0]["decision"]
-        assert set(dec) == {"play", "banko", "score", "btts", "first_half", "second_half", "total"}
+        assert set(dec) == {
+            "play", "verdict", "candidate", "banko", "score", "btts", "first_half",
+            "second_half", "total",
+        }  # fmt: skip
+        assert dec["verdict"] in ("BANKO", "ADAY", "ELE")
         assert "-" in dec["score"] and "%" not in str(dec)
     # Başlamış maç listelenmez.
     clock.now = NOW + timedelta(hours=3, minutes=30)

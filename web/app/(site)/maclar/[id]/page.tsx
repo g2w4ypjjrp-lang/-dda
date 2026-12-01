@@ -162,8 +162,8 @@ export default function MatchDetailPage({ params }: { params: Promise<{ id: stri
             t ? (
               <div key={t.id} className={cx("flex flex-col items-center gap-3 text-center")}>
                 <TeamCrest name={t.name} logo={t.logo_url} size={56} />
-                <span className="text-[15px] font-semibold sm:text-lg">{t.name}</span>
-                <span className="text-[11px] text-muted">{i === 0 ? "Ev sahibi" : "Deplasman"}</span>
+                <Link href={`/takimlar/${t.id}`} className="text-[15px] font-semibold hover:text-gold sm:text-lg">{t.name}</Link>
+                <span className="text-[11px] text-muted">{i === 0 ? "Ev sahibi" : "Deplasman"} · <Link href={`/takimlar/${t.id}`} className="font-medium text-gold hover:underline">davranış raporu</Link></span>
                 <FavoriteButton kind="team" refId={t.id} label={t.name} compact />
               </div>
             ) : (

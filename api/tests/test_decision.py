@@ -100,8 +100,34 @@ def test_evaluate_results() -> None:
     h, a = d["decisions"]["score"]["home"], d["decisions"]["score"]["away"]
     res = protocol.evaluate(d, (h, a), (min(h, 1), 0))
     assert res["score"] is True and res["btts"] is (h == 0 or a == 0)
-    assert set(res) == {"banko", "score", "btts", "first_half", "second_half", "total"}
+    assert set(res) == {
+        "banko", "candidate", "score", "btts", "first_half", "second_half", "total",
+    }  # fmt: skip
     assert protocol._hit("2.5 ÜST", 2, 1) is True and protocol._hit("İY X", 0, 0) is True
     assert protocol._hit("2Y 1.5 ALT", 1, 0) is True and protocol._hit("1.5 ÜST", 1, 0) is False
     even = _decide(markets(1.3, 1.25))
     assert protocol.evaluate(even, (1, 1), None)["banko"] is None  # ELE sayılmaz
+
+
+def test_verdict_levels_and_summary() -> None:
+    """KARAR: BANKO / ADAY / ELE; kısa gerekçe yüzdesiz, benzer maç ve takım hafızasıyla."""
+    probs = {**markets(2.6, 0.5), "first_half": first_half(2.6, 0.5)}
+    sim = {"n": 40, "home_won": 27, "drawn": 8, "away_won": 5, "over25": 22, "strength": "güçlü"}
+    traits = {"home": [{"key": "lead_hold", "text": "Önde olduğu maçları koruyor.", "n": 12}]}
+    d = _decide(probs, similar=sim, traits=traits, features={**FEATURES, "elo_diff": 180.0})
+    assert d["verdict"] == "BANKO" and d["candidate"] is None
+    text = " ".join(d["summary"])
+    assert "Benzer koşullardaki 40 geçmiş maç" in text and "Ev sahibi: Önde" in text
+    assert "ev sahibi lehine" in text and "%" not in text
+    # Banko eşiğinin altında ama ≥ aday eşiği: ADAY (aday seçim ayrıca sayılır).
+    mid = _decide(markets(1.6, 1.4))  # en güçlü seçim 1.5 Üst ≈ 0,80
+    assert mid["verdict"] == "ADAY" and mid["candidate"]["value"] == "1.5 Üst"
+    assert mid["decisions"]["banko"]["value"] == protocol.ELE
+    assert "aday seçim" in mid["decisions"]["banko"]["reason"]
+    # Aday eşiğinin de altında: ELE.
+    assert _decide(markets(1.3, 1.25))["verdict"] == "ELE"
+    # Sonuç takibi aday seçimi ayrıca sayar (2-1: 1.5 Üst tuttu).
+    assert protocol.evaluate(mid, (2, 1), None)["candidate"] is True
+    # Zayıf benzerlik kanıtı açıkça yazılır.
+    weak = _decide(probs, similar={**sim, "n": 12, "strength": "zayıf"})
+    assert "zayıf kanıt" in " ".join(weak["summary"])

@@ -441,6 +441,8 @@ def create_coupons_router() -> APIRouter:
                 if d is not None:
                     i["decision"] = {
                         "play": d["play"],
+                        "verdict": d["verdict"],
+                        "candidate": (d.get("candidate") or {}).get("value"),
                         **{k: d["decisions"][k]["value"] for k in d["decisions"]},
                     }
         first = min((c.info["kickoff_at"] for c in candidates), default=None)

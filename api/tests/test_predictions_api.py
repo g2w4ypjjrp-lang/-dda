@@ -149,9 +149,39 @@ async def test_performance_only_from_settled(
         and perf["settled_abstained"] == 1
     )
     assert perf["brier"] == pytest.approx(0.38) and perf["accuracy"] == 1.0
-    # Karar isabeti yalnızca sonuçlanmış yayımlanmış kayıttan; skor dağılımı yoksa karar yok (ELE).
-    assert perf["decisions"]["settled"] == 1 and perf["decisions"]["played"] == 0
-    assert perf["decisions"]["stats"]["banko"] == {"made": 0, "hit": 0}
+    # Karne maç sonrası incelemelerden (maç başına bir kez); henüz inceleme yok.
+    assert perf["decisions"]["settled"] == 0 and perf["decisions"]["played"] == 0
+    sql.execute(
+        "INSERT INTO ml_prediction_reviews (prediction_id, fixture_id, competition_id, reviewed_at,"
+        " decision_version, verdict, decisions, results, actual, errors)"
+        " SELECT %s, f.id, s.competition_id, %s, 2, 'BANKO', %s, %s, %s, %s"
+        " FROM football_fixtures f JOIN football_seasons s ON s.id = f.season_id WHERE f.id = %s",
+        (
+            seeded["latest"],
+            NOW,
+            json.dumps({"banko": "Çifte şans: 1X", "score": "1-0"}),
+            json.dumps({"banko": True, "score": False, "btts": None, "candidate": None}),
+            json.dumps({"home": 2, "away": 0, "total": 2, "ht": [1, 0]}),
+            json.dumps([{"category": "Yanlış skor tahmini", "reason": "Gerçek skor 2-0."}]),
+            seeded["f0"],
+        ),
+    )
+    async with new_client(app) as c:
+        perf = (await c.get("/v1/predictions/performance")).json()
+        rep = (await c.get("/v1/predictions/report", params={"period": "month"})).json()
+        assert (await c.get("/v1/predictions/report", params={"period": "yıl"})).status_code == 422
+    d = perf["decisions"]
+    assert d["settled"] == 1 and d["played"] == 1
+    assert d["stats"]["banko"] == {"made": 1, "hit": 1} and d["stats"]["score"] == {
+        "made": 1,
+        "hit": 0,
+    }
+    assert rep["matches"] == 1 and rep["verdicts"]["BANKO"] == 1
+    assert rep["errors"] == [{"category": "Yanlış skor tahmini", "count": 1}]
+    assert (
+        rep["leagues"][0]["banko_hit"] == 1 and rep["scenarios"][0]["name"] == "İY ev sahibi önde"
+    )
+    assert rep["roi"] is None and "M-G2" in rep["odds_note"]
     assert perf["reliability"][0]["count"] == 1
 
 
@@ -197,3 +227,42 @@ async def test_unevaluated_model_cannot_be_promoted(
     analyst = await make_staff(app, sql, clock, "analist@ornek.com", "ANALYST")
     async with use(analyst.client) as a:
         assert (await a.post(f"/admin/v1/models/{raw}/promote")).json()["code"] == "not_evaluated"
+
+
+async def test_team_profile_endpoint(
+    app: Any, sql: psycopg.Connection[Any], seeded: dict[str, int]
+) -> None:
+    """Takım davranış raporu: en güncel hafıza anlık görüntüsü; yoksa "veri yok"."""
+    team = sql.execute(
+        "SELECT home_team_id FROM football_fixtures WHERE id=%s", (seeded["f0"],)
+    ).fetchone()[0]
+    async with new_client(app) as c:
+        empty = (await c.get(f"/v1/football/teams/{team}/profile")).json()
+        assert empty["data_status"] == "no_profile" and empty["profile"] is None
+        for k, n in enumerate((10, 12)):
+            sql.execute(
+                "INSERT INTO team_profiles (team_id, computed_at, as_of, matches, profile_hash, profile)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    team,
+                    NOW + timedelta(hours=k),
+                    NOW,
+                    n,
+                    str(k) * 64,
+                    json.dumps(
+                        {"matches": n, "traits": [{"key": "x", "text": "Örnek davranış", "n": 9}]}
+                    ),
+                ),
+            )
+        body = (await c.get(f"/v1/football/teams/{team}/profile")).json()
+        assert (
+            body["data_status"] == "ok"
+            and body["profile"]["matches"] == 12
+            and body["snapshots"] == 2
+        )
+        assert (await c.get("/v1/football/teams/999999/profile")).status_code == 404
+        # Davranış cümleleri karar kartının gerekçesine girer (piyasa hakkı olmadan kilitli kalır).
+        view = (await c.get(f"/v1/predictions/fixtures/{seeded['f0']}")).json()
+        assert view["decision"]["locked"] is True
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        sql.execute("UPDATE team_profiles SET matches = 0")

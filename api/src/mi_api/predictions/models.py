@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, SmallInteger, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -87,3 +87,45 @@ class PredictionOutcome(Base):
     ht_away: Mapped[int | None] = mapped_column(Integer)
     ht_brier: Mapped[float | None] = mapped_column(Float)
     ht_log_loss: Mapped[float | None] = mapped_column(Float)
+
+
+class TeamProfile(Base):
+    """Takım davranış hafızası (sürümlü anlık görüntü; değiştirilemez)."""
+
+    __tablename__ = "team_profiles"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("football_teams.id"))
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    matches: Mapped[int] = mapped_column(Integer)
+    profile_hash: Mapped[str] = mapped_column(String(64))
+    profile: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class LeagueProfile(Base):
+    __tablename__ = "league_profiles"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    competition_id: Mapped[int] = mapped_column(ForeignKey("football_competitions.id"))
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    matches: Mapped[int] = mapped_column(Integer)
+    profile_hash: Mapped[str] = mapped_column(String(64))
+    profile: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class PredictionReview(Base):
+    """Maç sonrası inceleme: kararlar, gerçek sonuç, hata kategorileri (değiştirilemez)."""
+
+    __tablename__ = "ml_prediction_reviews"
+
+    prediction_id: Mapped[int] = mapped_column(ForeignKey("ml_predictions.id"), primary_key=True)
+    fixture_id: Mapped[int] = mapped_column(ForeignKey("football_fixtures.id"))
+    competition_id: Mapped[int] = mapped_column(ForeignKey("football_competitions.id"))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decision_version: Mapped[int] = mapped_column(SmallInteger)
+    verdict: Mapped[str] = mapped_column(String(8))
+    decisions: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    results: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    actual: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    errors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)

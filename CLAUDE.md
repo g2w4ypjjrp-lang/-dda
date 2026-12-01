@@ -95,4 +95,10 @@ KG, İY, 2Y, toplam gol, OYNA/ELE) + A–N veri kapsamı + çapraz kontrol; eşi
 Kaynakta olmayan veri (oyuncu, taktik, xG, haber, hava, oran) "veri yok" — uydurma. Kendini geliştirme:
 `mi-ml retrain-all` + `pipeline.auto_promote` (sınav + denetim kaydı), Windows haftalık görev `Futbol-egitim`.
 
+Faz 2 öğrenme (`docs/16-faz2-ogrenme-raporu.md`): `mi_ml/memory.py` (team_profiles/league_profiles, sürümlü,
+değiştirilemez), `similar.py` (benzer maç → data_snapshot.similar), `review.py` (ml_prediction_reviews: maç başına
+inceleme + hata kategorileri), senaryo özellikleri `features._scenarios`; döngü `jobs.settle_all` (settle → review →
+learn). Karar sürümü 2: BANKO ≥ %85, ADAY ≥ %78 (0,75 ile maçların ~%98'i banko çıkıyordu). Oyuncu/teknik direktör/
+dakika/hava verisi yok — uydurma.
+
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

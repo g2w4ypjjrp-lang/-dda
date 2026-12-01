@@ -44,6 +44,8 @@ PUBLIC = {
     ("GET", "/v1/football/competitions"),
     ("GET", "/v1/football/competitions/{competition_id}/standings"),
     ("GET", "/v1/predictions/performance"),
+    ("GET", "/v1/predictions/report"),
+    ("GET", "/v1/football/teams/{team_id}/profile"),
     ("GET", "/v1/billing/plans"),
     ("POST", "/v1/billing/webhooks/{name}"),  # imzayla doğrulanır
     ("GET", "/v1/design"),

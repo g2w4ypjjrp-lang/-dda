@@ -13,6 +13,7 @@ from mi_api.predictions.models import ModelVersion
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from mi_ml import memory, review
 from mi_ml.backtest import TrainConfig
 from mi_ml.pipeline import auto_promote, predict_scope, settle, train_scope
 
@@ -46,9 +47,15 @@ def predict_active(engine: Any, now: datetime) -> dict[str, Any]:
     return summary
 
 
-def settle_all(engine: Any, now: datetime) -> dict[str, int]:
+def settle_all(engine: Any, now: datetime) -> dict[str, Any]:
+    """Öğrenme döngüsü (her 30 dk): sonuçları al → incele (hata analizi) → hafızayı güncelle."""
     with Session(engine) as session, session.begin():
-        return {"settled": settle(session, now=now)}
+        settled = settle(session, now=now)
+    with Session(engine) as session, session.begin():
+        reviewed = review.review_pending(session, now=now)
+    with Session(engine) as session, session.begin():
+        learned = memory.learn(session, now=now)
+    return {"settled": settled, "reviewed": reviewed, "memory": learned}
 
 
 def retrain_all(engine: Any, now: datetime, *, trials: int = 10) -> dict[str, Any]:

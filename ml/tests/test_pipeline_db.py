@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from conftest import NOW, future, load_league
-from mi_ml import pipeline
+from mi_ml import memory, pipeline, review
 from mi_ml.backtest import TrainConfig
 from mi_ml.pipeline import auto_promote, predict_scope, scope_key, settle, train_scope
 from mi_ml.predict import Thresholds
@@ -168,6 +168,20 @@ def test_settle_once(session: Session, sql: Any, league: dict[str, int]) -> None
     ] is None  # İY skoru kayıtlı; İY tahmini yayımlanmadı
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         sql.execute("UPDATE ml_prediction_outcomes SET outcome='away'")
+    # Maç sonrası inceleme: maç başına bir kez, kararlar + gerçek sonuç + hata kategorileri.
+    assert review.review_pending(session, now=NOW + timedelta(days=3)) == 1
+    session.commit()
+    assert review.review_pending(session, now=NOW + timedelta(days=4)) == 0
+    rv = sql.execute(
+        "SELECT verdict, decisions, results, actual, errors FROM ml_prediction_reviews"
+    ).fetchone()
+    assert rv[0] in ("BANKO", "ADAY", "ELE") and set(rv[1]) >= {"banko", "score", "candidate"}
+    assert rv[3] == {"home": 2, "away": 0, "total": 2, "ht": [1, 0], "second_half": [1, 0]}
+    assert rv[2]["score"] is (rv[1]["score"] == "2-0")
+    for e in rv[4]:
+        assert e["category"] and e["reason"]  # her hatanın nedeni yazılı
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        sql.execute("UPDATE ml_prediction_reviews SET verdict='BANKO'")
 
 
 def test_predict_active_job_covers_champion_scopes(
@@ -184,7 +198,11 @@ def test_predict_active_job_covers_champion_scopes(
     assert summary[str(comp)]["written"] == 2  # ufuk içindeki 2 maç
     again = jobs.predict_active(engine, NOW)
     assert again[str(comp)]["written"] == 0  # değişmeyen maç yeniden yazılmaz
-    assert jobs.settle_all(engine, NOW) == {"settled": 0}  # henüz biten maç yok
+    first = jobs.settle_all(engine, NOW)  # henüz biten maç yok; hafıza ilk kez hesaplanır
+    assert first["settled"] == 0 and first["reviewed"] == 0
+    assert first["memory"]["skipped"] is False and first["memory"]["team_snapshots_written"] == 10
+    # 6 saat dolmadan tekrar hesaplanmaz; veri değişmediyse yeni anlık görüntü yazılmaz.
+    assert jobs.settle_all(engine, NOW)["memory"]["skipped"] is True
 
 
 def test_auto_promote_self_improvement(
@@ -217,3 +235,45 @@ def test_auto_promote_self_improvement(
     assert row[0] == "system" and row[1] == str(second.id)
     assert row[2]["previous_champion"] == first.id
     assert sql.execute("SELECT audit_log_verify()").fetchone()[0] is None  # zincir sağlam
+
+
+def test_memory_profiles_from_real_results(
+    session: Session, sql: Any, league: dict[str, int]
+) -> None:
+    """Takım hafızası: gerçek sonuçlardan senaryo sayımları; sürümlü ve değiştirilemez."""
+    out = memory.learn(session, now=NOW, force=True)
+    session.commit()
+    assert out["teams"] == 10 and out["team_snapshots_written"] == 10
+    prof = sql.execute(
+        "SELECT p.profile FROM team_profiles p JOIN football_teams t ON t.id = p.team_id"
+        " WHERE t.external_id = 'T00'"
+    ).fetchone()[0]
+    sc = prof["scenarios"]
+    lead = sc["ht_lead"]
+    assert lead["n"] == lead["won"] + lead["drawn"] + lead["lost"] > 0
+    assert prof["home"]["n"] + prof["away"]["n"] == prof["matches"]
+    assert prof["halves"]["n"] > 0 and "Teknik direktör" in " ".join(prof["unavailable"])
+    for t in prof["traits"]:
+        assert t["n"] >= memory.MIN_N and "%" not in t["text"]
+    # Veri değişmediyse ikinci çalıştırma yeni anlık görüntü yazmaz.
+    again = memory.learn(session, now=NOW, force=True)
+    session.commit()
+    assert again["team_snapshots_written"] == 0 and again["league_snapshots_written"] == 0
+    lg = sql.execute("SELECT profile FROM league_profiles").fetchone()[0]
+    assert lg["matches"] > 300 and 0 < lg["first_half_goal_share"] < 1
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        sql.execute("DELETE FROM team_profiles")
+
+
+def test_similar_matches_stored_with_prediction(
+    session: Session, sql: Any, league: dict[str, int]
+) -> None:
+    comp = league["competition_id"]
+    _train(session, comp)
+    loose = Thresholds(
+        bootstrap=0, min_test_n=10, max_ece=1.0, max_interval_width=1.0, max_disagreement=1.0
+    )
+    preds = _predict(session, comp, now=NOW, thresholds=loose)
+    sim = preds[0].data_snapshot["similar"]
+    assert sim["n"] == 40 and sim["home_won"] + sim["drawn"] + sim["away_won"] == 40
+    assert sim["strength"] in ("güçlü", "zayıf") and "elo_diff" in sim["compared"]
