@@ -23,6 +23,12 @@ test("maç sayfasından kupona ekle → seçimlerim → birleşik olasılık →
   test.skip(fixtureId === null, "Demo verisinde başlamamış yayımlanmış tahmin yok");
 
   await page.goto(`/maclar/${fixtureId}`);
+  // A–Z karar kartı (yüzdesiz) önce gelir; ayrıntılı olasılıklar isteğe bağlı açılır.
+  await expect(page.getByText("Karar kartı")).toBeVisible();
+  await expect(page.getByText("Direkt maç skoru")).toBeVisible();
+  await page.getByText("Araştırma kapsamı (A–N)").click();
+  await expect(page.getByText("Oyuncu verileri")).toBeVisible();
+  await page.getByText(/Ayrıntılı analiz/).click();
   await expect(page.getByText("Olasılık dağılımı")).toBeVisible();
   // İY modeli demo verisinde kalibrasyon kapısını geçmezse neden açıkça yazılır; geçerse İY bölümü görünür.
   await expect(page.getByTestId("first-half").or(page.getByTestId("first-half-unavailable"))).toBeVisible();
