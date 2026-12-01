@@ -17,7 +17,7 @@ const METHOD = [
 ];
 
 const DECISION_LABELS: Record<ResultKey, string> = {
-  banko: "Banko", candidate: "Aday", result: "Maç sonucu (1X2)", score: "Doğru skor (Top-1)", score_top3: "Skor ilk 3 aday",
+  banko: "Banko", candidate: "Aday", result: "Maç sonucu (1X2)", score: "Doğru skor",
   first_half_score: "İlk yarı skoru", btts: "KG var / yok", first_half: "İlk yarı", second_half: "İkinci yarı", total: "Toplam gol", best_bet: "En güçlü bahis",
 };
 const PERIODS = [{ key: "day", label: "Günlük" }, { key: "week", label: "Haftalık" }, { key: "month", label: "Aylık" }] as const;
@@ -112,9 +112,9 @@ function ModelTests({ rows }: { rows: NonNullable<Performance["model_tests"]> })
       <CardHeader eyebrow="Gerçek başarı testi" title="Görülmemiş test döneminde isabet (lig bazında)" />
       <div className="overflow-x-auto">
         <table className="mi-table w-full min-w-[640px] text-[12.5px]">
-          <thead><tr className="text-left text-text-2"><th className="px-4 py-2 font-medium">Lig</th><th className="px-2 py-2 font-medium">Test maçı</th><th className="px-2 py-2 font-medium">Doğru skor (Top-1)</th><th className="px-2 py-2 font-medium">Skor ilk 3</th><th className="px-2 py-2 font-medium">KG</th><th className="px-2 py-2 font-medium">2.5 alt/üst</th><th className="px-2 py-2 font-medium">Log loss</th></tr></thead>
+          <thead><tr className="text-left text-text-2"><th className="px-4 py-2 font-medium">Lig</th><th className="px-2 py-2 font-medium">Test maçı</th><th className="px-2 py-2 font-medium">Doğru skor</th><th className="px-2 py-2 font-medium">KG</th><th className="px-2 py-2 font-medium">2.5 alt/üst</th><th className="px-2 py-2 font-medium">Log loss</th></tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.scope} className="border-t border-line"><td className="px-4 py-2">{r.scope}</td><td className="num px-2">{r.score_n ?? r.n ?? "—"}</td><td className="num px-2">{f(r.top1_hits, r.score_n)}</td><td className="num px-2">{f(r.top3_hits, r.score_n)}</td><td className="num px-2">{f(r.btts_hits, r.score_n)}</td><td className="num px-2">{f(r.over_under_25_hits, r.score_n)}</td><td className="num px-2">{num(r.log_loss, 3)}</td></tr>
+            <tr key={r.scope} className="border-t border-line"><td className="px-4 py-2">{r.scope}</td><td className="num px-2">{r.score_n ?? r.n ?? "—"}</td><td className="num px-2">{f(r.top1_hits, r.score_n)}</td><td className="num px-2">{f(r.btts_hits, r.score_n)}</td><td className="num px-2">{f(r.over_under_25_hits, r.score_n)}</td><td className="num px-2">{num(r.log_loss, 3)}</td></tr>
           ))}</tbody>
         </table>
       </div>

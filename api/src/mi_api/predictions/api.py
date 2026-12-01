@@ -275,7 +275,7 @@ def redact(view: dict[str, Any], access: Access) -> dict[str, Any]:
 
 
 DECISION_KEYS = (
-    "banko", "candidate", "result", "score", "score_top3", "first_half_score", "btts",
+    "banko", "candidate", "result", "score", "first_half_score", "btts",
     "first_half", "second_half", "total", "best_bet",
 )  # fmt: skip
 PERIODS = {"day": 1, "week": 7, "month": 30}

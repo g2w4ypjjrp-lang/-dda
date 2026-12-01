@@ -79,9 +79,6 @@ export function DecisionCard({ d }: { d: Decision }) {
               <dd className="min-w-0">
                 <span className={cx("num text-[17px] font-bold", ele ? "text-muted" : r.key === "banko" ? "mi-neon-num text-gold" : "text-text")}>{line.value}</span>
                 {ele && line.reason && <span className="mt-0.5 block text-[11.5px] text-muted">{line.reason}</span>}
-                {r.key === "score" && d.score_alternatives.length > 1 && (
-                  <span className="mt-0.5 block text-[11.5px] text-text-2">Alternatif skorlar: {d.score_alternatives.slice(1).map((a) => a.value).join(", ")}{d.results?.score_top3 !== undefined && d.results?.score_top3 !== null ? (d.results.score_top3 ? " · ilk 3 adayda tuttu" : " · ilk 3 adayda yok") : ""}</span>
-                )}
               </dd>
               <dd><ResultMark ok={d.results?.[r.key]} /></dd>
             </div>

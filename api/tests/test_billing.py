@@ -172,7 +172,7 @@ async def test_daily_limit_and_admin_entitlements(
     )
     async with new_client(app) as c:
         await member(c, sql, "pro@ornek.com", plan="PRO")
-        body = {"date": "2026-11-20", "profile": "low", "size": 2}
+        body = {"date": "2026-11-20", "profile": "low", "size": 1}
         assert (await c.post("/v1/coupons/generate", json=body)).status_code == 200
         r = await c.post("/v1/coupons/generate", json=body)
         assert r.status_code == 429 and r.json()["code"] == "daily_limit"

@@ -27,11 +27,17 @@ async def test_generate_draft(
     async with new_client(app) as c:
         await member(c, sql, "kupon@ornek.com")
         r = await c.post(
-            "/v1/coupons/generate", json={"date": "2026-11-20", "profile": "low", "size": 2}
+            "/v1/coupons/generate", json={"date": "2026-11-20", "profile": "balanced", "size": 2}
         )
         assert r.status_code == 200, r.text
         d = r.json()
         assert len(d["legs"]) == 2 and len({leg["fixture_id"] for leg in d["legs"]}) == 2
+        assert all(0.55 <= leg["probability"] <= 0.78 for leg in d["legs"])
+        r = await c.post(
+            "/v1/coupons/generate", json={"date": "2026-11-20", "profile": "low", "size": 1}
+        )
+        assert r.status_code == 200, r.text
+        d = r.json()
         assert all(leg["probability"] >= 0.70 for leg in d["legs"])
         expected = math.prod(leg["probability"] for leg in d["legs"])
         assert d["joint_probability"] == pytest.approx(expected)
@@ -54,7 +60,7 @@ async def test_generate_draft(
         assert r.status_code == 422 and "maç yok" in r.json()["detail"]
         r = await c.post(
             "/v1/coupons/generate",
-            json={"date": "2026-11-19", "days": 2, "profile": "low", "size": 2},
+            json={"date": "2026-11-19", "days": 2, "profile": "low", "size": 1},
         )
         assert r.status_code == 200, r.text
         assert r.json()["params"]["days"] == 2

@@ -20,8 +20,10 @@ from typing import Any
 
 from mi_api.coupons.engine import Candidate, strongest_pick
 
-VERSION = 3  # 2: BANKO/ADAY/ELE + gerekçe; 3: MS, skor adayları, İY skoru, en güçlü bahis,
-#            risk, senaryo simülasyonları, model çatışma denetimi
+VERSION = 4  # 2: BANKO/ADAY/ELE + gerekçe; 3: MS, skor adayları, İY skoru, en güçlü bahis,
+#            risk, senaryo simülasyonları, model çatışma denetimi; 4: banko ve en güçlü bahis
+#            yalnızca MS / 2.5 Alt-Üst / KG (1.5 Üst, 3.5 Alt, çifte şans yok), tek skor (alternatif
+#            yok), eşikler 7 ligin görülmemiş maçlarında ölçülen isabetle (docs/18-denetim-raporu.md)
 ELE = "ELE"
 
 # Eşikler (olasılık, arka planda).
@@ -32,13 +34,12 @@ RESULT_MIN_P = 0.45  # maç sonucu (1/X/2) kararı için en olası sonucun alt s
 BEST_BET_MIN_P = 0.60
 LETTER = {"home": "1", "draw": "X", "away": "2"}
 TOTAL_MIN_P = 0.60
-TOTAL_SAFE_P = 0.75
 HALF_RESULT_MIN_P = 0.50
 HALF_GOALS_MIN_P = 0.68
 MIN_HISTORY = 10  # her iki takım için en az bu kadar geçmiş maç (A)
 MAX_CONTRADICTIONS = 1  # daha fazlası → ELE (L)
 
-BANKO_CODES = frozenset({"1x2", "double_chance", "total", "btts"})
+BANKO_CODES = frozenset({"1x2", "total", "btts"})  # seçimler: coupons.engine.STRONG_PICKS
 RESULT_LABEL = {"1": "1", "X": "X", "2": "2"}
 
 
@@ -378,7 +379,6 @@ def decide(
             "candidate": None,
             "summary": [],
             "risk": "YÜKSEK",
-            "score_alternatives": [],
             "scenarios": [],
             "unsimulated": UNSIMULATED,
             "model_audit": model_audit(component_probs, components),
@@ -421,16 +421,13 @@ def decide(
         banko = line(pick.market.label)
         banko["market"], banko["pick"] = pick.market.code, pick.market.pick
 
-    # 2) DİREKT SKOR + alternatif skor adayları (ortak dağılımın en olası üç skoru).
-    ranked = sorted(
+    # 2) DİREKT SKOR: ortak dağılımın en olası skoru (tek skor; alternatif verilmez).
+    i, j = max(
         ((i, j) for i in range(len(m)) for j in range(len(m[i]))),
         key=lambda c: m[c[0]][c[1]],
-        reverse=True,
     )
-    i, j = ranked[0]
     score = line(f"{i}-{j}")
     score["home"], score["away"] = i, j
-    alternatives = [{"home": x, "away": y, "value": f"{x}-{y}"} for x, y in ranked[:3]]
 
     # MAÇ SONUCU (1/X/2) ve EN GÜÇLÜ BAHİS (banko olmasa da).
     res = _result(m)
@@ -462,12 +459,8 @@ def decide(
         total = line("2.5 ÜST")
     elif 1 - o25 >= TOTAL_MIN_P:
         total = line("2.5 ALT")
-    elif _over(m, 1.5) >= TOTAL_SAFE_P:
-        total = line("1.5 ÜST")
-    elif 1 - _over(m, 3.5) >= TOTAL_SAFE_P:
-        total = line("3.5 ALT")
     else:
-        total = line(ELE, "Gol çizgilerinde net eğilim yok.")
+        total = line(ELE, "2.5 gol çizgisinde net eğilim yok.")
 
     # 4–5) İLK YARI / İKİNCİ YARI: yalnızca ilk yarı modeli testten geçtiyse.
     sims: list[dict[str, str]] = []
@@ -510,7 +503,6 @@ def decide(
         "candidate": candidate,
         "summary": summary(features, one_x_two, similar, traits),
         "risk": risk,
-        "score_alternatives": alternatives,
         "scenarios": sims,
         "unsimulated": UNSIMULATED,
         "model_audit": model_audit(component_probs, components),
@@ -567,9 +559,9 @@ def evaluate(
     )
     c = decision.get("candidate")
     out["candidate"] = bool(market(c["market"], c["pick"]).predicate(h, a, -1, -1)) if c else None
-    out["score"] = d["score"].get("home") == h and d["score"].get("away") == a
-    alts = decision.get("score_alternatives") or []
-    out["score_top3"] = any(s["home"] == h and s["away"] == a for s in alts[:3]) if alts else None
+    sc = d["score"]
+    # ELE (yayımlanmamış) kayıtta skor yok → sayılmaz. (v3'te ıska sayılıyordu; denetim bulgusu.)
+    out["score"] = None if sc["value"] == ELE else (sc.get("home") == h and sc.get("away") == a)
     r = d.get("result") or {"value": ELE}
     out["result"] = None if r["value"] == ELE else _hit(r["pick"], h, a)
     bb = d.get("best_bet") or {"value": ELE}

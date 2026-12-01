@@ -7,6 +7,7 @@ import math
 import pytest
 
 from mi_api.coupons.engine import (
+    STRONG_PICKS,
     Candidate,
     CouponError,
     Leg,
@@ -109,16 +110,20 @@ def _cands() -> list[Candidate]:
 
 
 def test_profiles_respect_probability_bands_and_reliability() -> None:
-    low = build(_cands(), profile="low", size=2)
+    cands = [*_cands(), Candidate(5, 105, probs(2.3, 1.9), "medium")]  # bol gollü maç
+    low = build(cands, profile="low", size=2)
     assert len({p.candidate.fixture_id for p in low}) == 2  # maç başına tek seçim
     assert all(p.probability >= 0.70 for p in low)
     assert all(p.candidate.reliability != "low" for p in low)
-    high = build(_cands(), profile="high", size=3)
+    # Otomatik seçim yalnızca MS / 2.5 Alt-Üst / KG (1.5 Üst, 3.5 Alt, çifte şans yok).
+    high = build(cands, profile="high", size=3)
     assert all(0.38 <= p.probability <= 0.62 for p in high)
-    only_totals = build(_cands(), profile="low", size=1, markets=frozenset({"total"}))
-    assert only_totals[0].market.code == "total"
+    for p in [*low, *high]:
+        assert (p.market.code, p.market.pick) in STRONG_PICKS
+    only_totals = build(cands, profile="low", size=1, markets=frozenset({"total"}))
+    assert only_totals[0].market.label == "2.5 Üst"
     with pytest.raises(CouponError) as err:
-        build(_cands(), profile="low", size=4)
+        build(cands, profile="low", size=4)
     assert err.value.code == "insufficient_candidates"
 
 
@@ -209,12 +214,13 @@ def test_target_odds_coupon_hits_requested_fair_odds() -> None:
         fair = 1 / math.prod(p.probability for p in picks)
         assert target / 2 <= fair <= target * 2, (target, fair)
         assert len({p.candidate.fixture_id for p in picks}) == len(picks)  # maç başına tek seçim
-    # 20 kat: ~9 seçim, her biri ortalama ~%70 (tek bir "sürpriz" maça yaslanmaz).
+    # 20 kat: birkaç güçlü seçim (tek bir "sürpriz" maça yaslanmaz), yalnızca MS / 2.5 / KG.
     picks = build_target(cands, target=20.0, max_legs=12)
-    assert len(picks) == 9 and min(p.probability for p in picks) > 0.5
-    # Paket sınırı (6 maç): aynı hedefe daha az ama daha riskli seçimle ulaşılır.
+    assert len(picks) >= 5 and min(p.probability for p in picks) > 0.5
+    assert all((p.market.code, p.market.pick) in STRONG_PICKS for p in picks)
+    # Paket sınırı (6 maç): en fazla 6 seçimle hedefe yaklaşılır.
     six = build_target(cands, target=20.0, max_legs=6)
-    assert len(six) == 6 and 1 / math.prod(p.probability for p in six) >= 10
+    assert len(six) <= 6 and 10 <= 1 / math.prod(p.probability for p in six) <= 40
     with pytest.raises(CouponError) as err:
         build_target(cands, target=1.1, max_legs=6)
     assert err.value.code == "bad_target"

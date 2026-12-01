@@ -87,14 +87,13 @@ export interface Lock { key: string; label: string; required_plan: "PRO" | "ELIT
 
 export interface DecisionLine { value: string; reason?: string | null; market?: string; pick?: string; home?: number; away?: number }
 export type DecisionKey = "banko" | "result" | "score" | "first_half_score" | "btts" | "first_half" | "second_half" | "total" | "best_bet";
-export type ResultKey = DecisionKey | "candidate" | "score_top3";
+export type ResultKey = DecisionKey | "candidate";
 export interface Decision {
   version: number;
   verdict: "BANKO" | "ADAY" | "ELE";
   candidate: { value: string; market: string; pick: string } | null;
   summary: string[];
   risk: "DÜŞÜK" | "ORTA" | "YÜKSEK";
-  score_alternatives: { home: number; away: number; value: string }[];
   scenarios: { name: string; text: string }[];
   unsimulated: string[];
   model_audit: { models: { model: string; pick: string; weight: number }[]; level: string; note: string };

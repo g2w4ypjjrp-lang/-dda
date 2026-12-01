@@ -320,6 +320,19 @@ PROFILES: dict[str, dict[str, Any]] = {
 }
 RELIABILITY_WEIGHT = {"high": 1.0, "medium": 0.95, "low": 0.85}
 
+# Otomatik seçimlerde (banko, en güçlü bahis, otomatik kupon) yalnızca bunlar kullanılır: maç
+# sonucu, 2.5 Alt/Üst, KG. Kullanıcı kararı: 1.5 Üst, 3.5 Alt, çifte şans gibi düşük oranlı,
+# "kendiliğinden tutan" seçimler banko sayılmaz. Elle kupon kurarken bütün piyasalar açıktır.
+STRONG_PICKS = frozenset({
+    ("1x2", "home"), ("1x2", "draw"), ("1x2", "away"),
+    ("total", "over_2.5"), ("total", "under_2.5"),
+    ("btts", "yes"), ("btts", "no"),
+})  # fmt: skip
+
+
+def _auto(m: Market, codes: frozenset[str] | None) -> bool:
+    return (m.code, m.pick) in STRONG_PICKS and (not codes or m.code in codes)
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -345,7 +358,7 @@ def best_pick(c: Candidate, profile: Profile, markets: frozenset[str] | None) ->
         return None
     best: Pick | None = None
     for m in _DEFS:
-        if markets and m.code not in markets:
+        if not _auto(m, markets):
             continue
         leg = Leg(c.fixture_id, m, c.probabilities)
         try:
@@ -358,10 +371,12 @@ def best_pick(c: Candidate, profile: Profile, markets: frozenset[str] | None) ->
 
 
 def strongest_pick(c: Candidate, codes: frozenset[str]) -> Pick | None:
-    """Maçın izin verilen piyasalardaki en olası seçimi (kesin hesap, aynı ortak dağılım)."""
+    """Maçın izin verilen piyasalardaki en olası seçimi (kesin hesap, aynı ortak dağılım).
+
+    Yalnızca ``STRONG_PICKS`` (MS, 2.5 Alt/Üst, KG)."""
     best: Pick | None = None
     for m in _DEFS:
-        if m.half or m.code not in codes:
+        if not _auto(m, codes):
             continue
         try:
             p = fixture_joint([Leg(c.fixture_id, m, c.probabilities)])
@@ -405,27 +420,38 @@ def build_target(
             "Seçilen günlerde tahmini yayımlanmış ve henüz başlamamış maç yok. "
             "Daha uzun bir gün aralığı seçin.",
         )
-    q = goal ** (1.0 / n)
-    scored: list[tuple[float, Pick]] = []
-    for c in pool:
-        best: tuple[float, Pick] | None = None
-        for m in _DEFS:
-            if m.half or (markets and m.code not in markets):
-                continue
-            try:
-                p = fixture_joint([Leg(c.fixture_id, m, c.probabilities)])
-            except CouponError:
-                continue
-            gap = abs(p - q) / RELIABILITY_WEIGHT.get(c.reliability, 0.8)
-            if best is None or gap < best[0]:
-                best = (gap, Pick(c, m, p))
-        if best is not None:
-            scored.append(best)
-    scored.sort(key=lambda x: (x[0], -x[1].probability, x[1].candidate.fixture_id))
-    picks = [p for _, p in scored[:n]]
-    if len(picks) < n or not picks:
+
+    def plan(k: int) -> list[Pick]:
+        q = goal ** (1.0 / k)
+        scored: list[tuple[float, Pick]] = []
+        for c in pool:
+            best: tuple[float, Pick] | None = None
+            for m in _DEFS:
+                if not _auto(m, markets):
+                    continue
+                try:
+                    p = fixture_joint([Leg(c.fixture_id, m, c.probabilities)])
+                except CouponError:
+                    continue
+                gap = abs(p - q) / RELIABILITY_WEIGHT.get(c.reliability, 0.8)
+                if best is None or gap < best[0]:
+                    best = (gap, Pick(c, m, p))
+            if best is not None:
+                scored.append(best)
+        scored.sort(key=lambda x: (x[0], -x[1].probability, x[1].candidate.fixture_id))
+        return [p for _, p in scored[:k]]
+
+    # Seçilebilen piyasalar sınırlı (MS, 2.5, KG): seçim olasılıkları q'ya tam oturmayabilir. Bu
+    # yüzden ideal maç sayısının çevresi denenir; adil oranı hedefe en yakın kupon seçilir.
+    options = []
+    for k in range(max(1, n - 3), min(len(pool), max_legs, n + 3) + 1):
+        picks = plan(k)
+        if len(picks) == k:
+            fair = 1.0 / math.prod(p.probability for p in picks)
+            options.append((abs(math.log(fair / target)), abs(k - n), picks))
+    if not options:
         raise CouponError("insufficient_candidates", "Bu hedefe uygun yeterli seçim yok")
-    return picks
+    return min(options, key=lambda o: (round(o[0], 6), o[1]))[2]
 
 
 def build(

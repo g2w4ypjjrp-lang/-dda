@@ -28,7 +28,6 @@ from sqlalchemy.orm import Session
 CATEGORY = {
     "banko": "Banko tutmadı",
     "result": "Yanlış maç sonucu",
-    "score_top3": "Skor ilk 3 adayda yok",
     "first_half_score": "Yanlış ilk yarı skoru",
     "best_bet": "En güçlü bahis tutmadı",
     "candidate": "Aday seçim tutmadı",
@@ -187,7 +186,6 @@ def review_pending(session: Session, *, now: datetime) -> int:
                 decisions={
                     **{k: v["value"] for k, v in d["decisions"].items()},
                     "candidate": (d.get("candidate") or {}).get("value"),
-                    "score_alternatives": [a["value"] for a in d.get("score_alternatives", [])],
                     "risk": d.get("risk"),
                 },
                 results=results,
