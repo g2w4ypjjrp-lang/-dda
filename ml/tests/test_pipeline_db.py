@@ -115,6 +115,33 @@ def test_predictions_written_immutable_and_deduplicated(
     assert _predict(session, comp, now=NOW + timedelta(hours=1), thresholds=loose) == []
 
 
+def test_stale_abstention_rewritten_after_refresh(
+    session: Session, sql: Any, league: dict[str, int]
+) -> None:
+    """Denetim bulgusu: 'veri güncel değil' diye çekimser yazılan maç, veri tazelenince yayımlanır.
+
+    Önceden yinelenen kayıt yalnızca özellik özetine bakıyordu; özellikler aynı kaldığı için
+    maç bir daha hiç yayımlanmıyordu (canlı sitede maçların çoğu tahminsiz kalıyordu)."""
+    comp = league["competition_id"]
+    _train(session, comp)
+    loose = Thresholds(
+        bootstrap=5, min_test_n=10, max_ece=1.0, max_interval_width=1.0, max_disagreement=1.0
+    )
+    sql.execute(
+        "UPDATE football_fixtures SET fetched_at=%s WHERE status='scheduled'", (NOW - timedelta(days=3),)
+    )
+    stale = _predict(session, comp, now=NOW, thresholds=loose)
+    assert len(stale) == 2 and all(p.status == "abstained" for p in stale)
+    assert all(any(r["code"] == "stale_data" for r in p.abstain_reasons) for p in stale)
+    sql.execute("UPDATE football_fixtures SET fetched_at=%s WHERE status='scheduled'", (NOW,))
+    fresh = _predict(session, comp, now=NOW + timedelta(minutes=5), thresholds=loose)
+    assert len(fresh) == 2
+    assert all(not any(r["code"] == "stale_data" for r in p.abstain_reasons) for p in fresh)
+    assert any(p.status == "published" for p in fresh)
+    # Durum değişmedikçe yeniden yazılmaz.
+    assert _predict(session, comp, now=NOW + timedelta(minutes=10), thresholds=loose) == []
+
+
 def test_strict_thresholds_abstain_with_reasons(session: Session, league: dict[str, int]) -> None:
     comp = league["competition_id"]
     _train(session, comp)

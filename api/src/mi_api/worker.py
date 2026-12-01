@@ -54,6 +54,36 @@ app.conf.update(
             "schedule": 3600.0,
             "args": ("fixtures_date", {"offset_days": -1}),
         },
+        "fixtures-d2": {
+            "task": "mi.football.sync",
+            "schedule": 6 * 3600.0,
+            "args": ("fixtures_date", {"offset_days": 2}),
+        },
+        "fixtures-d3": {
+            "task": "mi.football.sync",
+            "schedule": 6 * 3600.0,
+            "args": ("fixtures_date", {"offset_days": 3}),
+        },
+        "fixtures-d4": {
+            "task": "mi.football.sync",
+            "schedule": 6 * 3600.0,
+            "args": ("fixtures_date", {"offset_days": 4}),
+        },
+        "fixtures-d5": {
+            "task": "mi.football.sync",
+            "schedule": 6 * 3600.0,
+            "args": ("fixtures_date", {"offset_days": 5}),
+        },
+        "fixtures-d6": {
+            "task": "mi.football.sync",
+            "schedule": 6 * 3600.0,
+            "args": ("fixtures_date", {"offset_days": 6}),
+        },
+        "fixtures-d7": {
+            "task": "mi.football.sync",
+            "schedule": 6 * 3600.0,
+            "args": ("fixtures_date", {"offset_days": 7}),
+        },
         # Kupon sonuçlandırma: biten maçların seçimleri ve kuponların durumu.
         "coupons-settle": {"task": "mi.coupons.settle", "schedule": 900.0},
         # Kalp atışı: zamanlayıcı (beat) planlar, işçi çalıştırır; System Health ikisini de izler.

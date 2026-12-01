@@ -33,9 +33,10 @@ class Job:
     daily_at: time | None = None  # UTC
     last_run: datetime | None = None
     running: bool = False
+    not_before: datetime | None = None  # ilk çalışma (açılışta istekler kotaya yığılmasın)
 
     def due(self, now: datetime) -> bool:
-        if self.running:
+        if self.running or (self.not_before is not None and now < self.not_before):
             return False
         if self.every is not None:
             return self.last_run is None or now - self.last_run >= self.every
@@ -66,6 +67,13 @@ def build_jobs(settings: Settings) -> list[Job]:
             Job("fixtures-today", _football("fixtures_date", {"offset_days": 0}), every=timedelta(seconds=600)),
             Job("fixtures-tomorrow", _football("fixtures_date", {"offset_days": 1}), every=timedelta(hours=1)),
             Job("fixtures-yesterday", _football("fixtures_date", {"offset_days": -1}), every=timedelta(hours=1)),
+            # 2–7 gün sonraki maçlar (tahmin ufku 7 gün): 6 saatte bir tazelenir, yoksa veri 24
+            # saati geçip "güncel değil" sayılıyor ve bu maçlar tahminsiz kalıyordu.
+            *(
+                Job(f"fixtures-d{d}", _football("fixtures_date", {"offset_days": d}), every=timedelta(hours=6),
+                    not_before=datetime.now(UTC) + timedelta(minutes=2 * d))
+                for d in range(2, 8)
+            ),
             Job("standings", _football("standings_active", {}), every=timedelta(hours=6)),
         ]  # fmt: skip
         if settings.football_live_enabled:

@@ -225,16 +225,24 @@ def predict_scope(
     }
     written: list[Prediction] = []
     for rec in records:
-        duplicate = session.scalar(
-            select(
-                exists().where(
-                    Prediction.fixture_id == rec.fixture_id,
-                    Prediction.model_version_id == version.id,
-                    Prediction.feature_hash == rec.feature_hash,
-                )
-            )
-        )
-        if duplicate:
+        # Değişmeyen maç yeniden yazılmaz. Ölçüt maçın SON kaydıdır: aynı model, aynı özellikler,
+        # aynı durum ve aynı çekimserlik nedenleri. (Önceden yalnızca özelliklere bakılıyordu; "veri
+        # güncel değil" diye çekimser yazılan maç, veri tazelenince özellikler aynı kaldığı için bir
+        # daha hiç yayımlanmıyordu — denetimde gerçek veriyle kanıtlandı.)
+        last = session.execute(
+            select(Prediction.model_version_id, Prediction.feature_hash, Prediction.status,
+                   Prediction.abstain_reasons)
+            .where(Prediction.fixture_id == rec.fixture_id)
+            .order_by(Prediction.created_at.desc(), Prediction.id.desc())
+            .limit(1)
+        ).first()  # fmt: skip
+        if (
+            last is not None
+            and last.model_version_id == version.id
+            and last.feature_hash == rec.feature_hash
+            and last.status == rec.status
+            and _reason_codes(last.abstain_reasons) == _reason_codes(rec.abstain_reasons)
+        ):
             continue
         pred = Prediction(
             fixture_id=rec.fixture_id,
@@ -261,6 +269,10 @@ def predict_scope(
         written.append(pred)
     session.flush()
     return written
+
+
+def _reason_codes(reasons: Any) -> list[str]:
+    return sorted(str(r.get("code")) for r in (reasons or []) if isinstance(r, dict))
 
 
 def _scores(probs: dict[str, float], label: int) -> tuple[float, float]:
