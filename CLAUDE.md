@@ -101,4 +101,10 @@ inceleme + hata kategorileri), senaryo özellikleri `features._scenarios`; döng
 learn). Karar sürümü 2: BANKO ≥ %85, ADAY ≥ %78 (0,75 ile maçların ~%98'i banko çıkıyordu). Oyuncu/teknik direktör/
 dakika/hava verisi yok — uydurma.
 
+Faz 4 (`docs/17-faz4-nesine-raporu.md`): Nesine'nin resmî API'si yok; robots.txt bülten/API/hesap/kupon yollarını
+kapatıyor → Nesine'den otomatik veri çekme, hesap bağlama, kupon aktarma YAPILMAZ (izin gelirse yeniden değerlendirilir).
+Kullanıcı Nesine oranlarını kupona elle girer (`LegIn.odds`, `apply_entered_odds`). Karar sürümü 3: MS, skor adayları
+(top-3), İY skoru, en güçlü bahis, risk, koşullu senaryolar (`scenarios`), `model_audit`. Görülmemiş test döneminde
+skor isabeti: `backtest.score_accuracy` → `metrics.score_test` → `performance.model_tests`.
+
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

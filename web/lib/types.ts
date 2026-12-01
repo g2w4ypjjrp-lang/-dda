@@ -86,18 +86,24 @@ export type FirstHalf =
 export interface Lock { key: string; label: string; required_plan: "PRO" | "ELITE" }
 
 export interface DecisionLine { value: string; reason?: string | null; market?: string; pick?: string; home?: number; away?: number }
-export type DecisionKey = "banko" | "score" | "btts" | "first_half" | "second_half" | "total";
+export type DecisionKey = "banko" | "result" | "score" | "first_half_score" | "btts" | "first_half" | "second_half" | "total" | "best_bet";
+export type ResultKey = DecisionKey | "candidate" | "score_top3";
 export interface Decision {
   version: number;
   verdict: "BANKO" | "ADAY" | "ELE";
   candidate: { value: string; market: string; pick: string } | null;
   summary: string[];
+  risk: "DÜŞÜK" | "ORTA" | "YÜKSEK";
+  score_alternatives: { home: number; away: number; value: string }[];
+  scenarios: { name: string; text: string }[];
+  unsimulated: string[];
+  model_audit: { models: { model: string; pick: string; weight: number }[]; level: string; note: string };
   play: boolean;
   decisions: Record<DecisionKey, DecisionLine>;
   play_reasons: string[];
   coverage: { key: string; title: string; status: "var" | "kısmi" | "yok"; note: string }[];
   contradictions: string[];
-  results?: Partial<Record<DecisionKey | "candidate", boolean | null>>;
+  results?: Partial<Record<ResultKey, boolean | null>>;
 }
 export interface DecisionLocked { locked: true; label: string; required_plan: string | null }
 
@@ -135,7 +141,8 @@ export interface Performance {
   uniform_log_loss?: number;
   reliability?: { bin_low: number; bin_high: number; mean_confidence: number; observed_rate: number; count: number }[];
   first_half?: { settled: number; brier: number; log_loss: number } | null;
-  decisions?: { version: number; settled: number; played: number; candidates: number; stats: Record<DecisionKey | "candidate", { made: number; hit: number }> };
+  model_tests?: { scope: string; period: { from: string; to: string; n: number } | null; n: number | null; accuracy_1x2: number | null; brier: number | null; log_loss: number | null; score_n: number | null; top1_hits: number | null; top3_hits: number | null; btts_hits: number | null; over_under_25_hits: number | null }[];
+  decisions?: { version: number; settled: number; played: number; candidates: number; stats: Partial<Record<ResultKey, { made: number; hit: number }>> };
 }
 
 export interface Me {
@@ -216,7 +223,7 @@ export interface LearningReport {
   since: string;
   matches: number;
   verdicts: Record<"BANKO" | "ADAY" | "ELE", number>;
-  stats: Record<DecisionKey | "candidate", { made: number; hit: number }>;
+  stats: Partial<Record<ResultKey, { made: number; hit: number }>>;
   leagues: ReviewPicks[];
   scenarios: ReviewPicks[];
   errors: { category: string; count: number }[];

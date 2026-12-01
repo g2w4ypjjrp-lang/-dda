@@ -332,8 +332,8 @@ async def test_upcoming_strongest_picks_respect_plan(
         # A–Z karar kartı özeti (yalnızca piyasa hakkıyla): yedi karar, yüzdesiz.
         dec = d["items"][0]["decision"]
         assert set(dec) == {
-            "play", "verdict", "candidate", "banko", "score", "btts", "first_half",
-            "second_half", "total",
+            "play", "verdict", "candidate", "risk", "banko", "result", "score",
+            "first_half_score", "btts", "first_half", "second_half", "total", "best_bet",
         }  # fmt: skip
         assert dec["verdict"] in ("BANKO", "ADAY", "ELE")
         assert "-" in dec["score"] and "%" not in str(dec)
@@ -369,3 +369,40 @@ async def test_target_odds_generate_and_save(
         assert saved.status_code == 201, saved.text
         assert saved.json()["profile"] == "target"
         assert (await c.post("/v1/coupons/generate", json={"target_odds": 1.2})).status_code == 422
+
+
+async def test_entered_nesine_odds_and_manual_transfer(
+    app: Any, sql: psycopg.Connection[Any], seeded: dict[str, Any]
+) -> None:
+    """Nesine'ye otomatik bağlanılmaz: kullanıcı oranları elle girer; toplam oran ve model
+    karşılaştırması hesaplanır, kayıtta saklanır; aktarım "otomatik değil" olarak bildirilir."""
+    p = seeded["preds"]
+    async with new_client(app) as c:
+        await member(c, sql, "nesine@ornek.com")
+        legs = [
+            {"prediction_id": p[0], "market": "1x2", "pick": "home", "odds": 1.45},
+            {"prediction_id": p[1], "market": "total", "pick": "over_2.5", "odds": 1.9},
+        ]
+        r = await c.post("/v1/coupons/preview", json={"profile": "manual", "legs": legs})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["transfer"]["automatic"] is False and "robots.txt" in d["transfer"]["reason"]
+        m = d["market"]
+        assert m["complete"] is True and m["total_odds"] == pytest.approx(1.45 * 1.9, abs=0.01)
+        assert m["source"].startswith("Kullanıcı girişi") and m["same_match_warning"] is False
+        leg0 = d["legs"][0]
+        assert leg0["entered_odds"] == 1.45 and leg0["model_fair_odds"] > 1 and leg0["market_view"]
+        # Eksik oran: toplam hesaplanmaz; geçersiz oran reddedilir.
+        part = await c.post(
+            "/v1/coupons/preview",
+            json={"profile": "manual", "legs": [legs[0], {**legs[1], "odds": None}]},
+        )
+        assert part.json()["market"]["complete"] is False and part.json()["market"]["missing"] == 1
+        bad = await c.post(
+            "/v1/coupons/preview",
+            json={"profile": "manual", "legs": [{**legs[0], "odds": 0.5}]},
+        )
+        assert bad.status_code == 422
+        saved = await c.post("/v1/coupons", json={"profile": "manual", "legs": legs})
+        assert saved.status_code == 201, saved.text
+        assert saved.json()["entered_odds"] == [1.45, 1.9]

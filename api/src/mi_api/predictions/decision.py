@@ -20,13 +20,17 @@ from typing import Any
 
 from mi_api.coupons.engine import Candidate, strongest_pick
 
-VERSION = 2  # 2: BANKO / ADAY / ELE kararı, aday seçim, kısa gerekçe
+VERSION = 3  # 2: BANKO/ADAY/ELE + gerekçe; 3: MS, skor adayları, İY skoru, en güçlü bahis,
+#            risk, senaryo simülasyonları, model çatışma denetimi
 ELE = "ELE"
 
 # Eşikler (olasılık, arka planda).
 BANKO_MIN_P = 0.85  # 0.75 ile maçların ~%98i "banko" oluyordu (1.5 Üst, 3.5 Alt): anlamsız
 ADAY_MIN_P = 0.78  # banko eşiğinin altında ama izlenmeye değer seçim
 KG_MIN_P = 0.60
+RESULT_MIN_P = 0.45  # maç sonucu (1/X/2) kararı için en olası sonucun alt sınırı
+BEST_BET_MIN_P = 0.60
+LETTER = {"home": "1", "draw": "X", "away": "2"}
 TOTAL_MIN_P = 0.60
 TOTAL_SAFE_P = 0.75
 HALF_RESULT_MIN_P = 0.50
@@ -184,6 +188,120 @@ def contradictions(
     return out
 
 
+# --- Senaryo simülasyonu ve model denetimi ------------------------------------------------------
+
+
+def _joint(m: list[list[float]], rh: float, ra: float) -> list[tuple[int, int, int, int, float]]:
+    """İlk yarı (x, y) ve maç sonu (h, a) ortak dağılımı: her gol bağımsız olarak ``r``
+    olasılıkla ilk yarıya düşer (İY modeli ile aynı binom inceltme)."""
+    cells = []
+    for h, row in enumerate(m):
+        bh = _binom(h, rh)
+        for a, p in enumerate(row):
+            if p <= 1e-12:
+                continue
+            ba = _binom(a, ra)
+            for x, px in enumerate(bh):
+                for y, py in enumerate(ba):
+                    cells.append((h, a, x, y, p * px * py))
+    return cells
+
+
+def _word(p: float) -> str:
+    return "yüksek" if p >= 0.6 else "orta" if p >= 0.35 else "düşük"
+
+
+def scenarios(m: list[list[float]], split: tuple[float, float], fav: str) -> list[dict[str, str]]:
+    """Koşullu senaryolar (aynı ortak dağılımdan, kesin hesap): o durum gerçekleşirse maç
+    nasıl biter? Sonuçlar sözle verilir; olasılık tablosu gösterilmez."""
+    cells = _joint(m, *split)
+    out: list[dict[str, str]] = []
+
+    def cond(pred: Any) -> tuple[float, list[tuple[int, int, int, int, float]]]:
+        sel = [c for c in cells if pred(c)]
+        return sum(c[4] for c in sel), sel
+
+    def ft_result(sel: list[tuple[int, int, int, int, float]], total: float) -> str:
+        r = {"1": 0.0, "X": 0.0, "2": 0.0}
+        for h, a, _, _, p in sel:
+            r["1" if h > a else "X" if h == a else "2"] += p / total
+        best = max(r, key=lambda k: r[k])
+        return f"en olası sonuç MS {best}"
+
+    w, sel = cond(lambda c: c[2] == 0 and c[3] == 0)
+    if w > 0.02:
+        under = sum(c[4] for c in sel if c[0] + c[1] < 2.5) / w
+        out.append({
+            "name": "İlk yarı golsüz biterse",
+            "text": f"{ft_result(sel, w)}; maçın 2.5 altında kalma eğilimi {_word(under)}.",
+        })  # fmt: skip
+    w, sel = cond(lambda c: c[2] + c[3] >= 2)
+    if w > 0.02:
+        over = sum(c[4] for c in sel if c[0] + c[1] > 2.5) / w
+        out.append({
+            "name": "İlk yarıda 2+ gol olursa (erken goller)",
+            "text": f"{ft_result(sel, w)}; maçın 2.5 üst bitme eğilimi {_word(over)}.",
+        })  # fmt: skip
+    if fav in ("home", "away"):
+        sign = 1 if fav == "home" else -1  # favorinin bakış açısından fark
+        w, sel = cond(lambda c: sign * (c[2] - c[3]) < 0)
+        if w > 0.02:
+            pw = sum(c[4] for c in sel if sign * (c[0] - c[1]) > 0) / w
+            pn = sum(c[4] for c in sel if sign * (c[0] - c[1]) >= 0) / w
+            side = "Ev sahibi" if fav == "home" else "Deplasman"
+            out.append({
+                "name": f"Favori ({side}) ilk yarıda geriye düşerse",
+                "text": f"maçı çevirme şansı {_word(pw)}, en az beraberlik şansı {_word(pn)}.",
+            })  # fmt: skip
+    return out
+
+
+UNSIMULATED = [
+    "Kırmızı kart ve penaltı (olay verisi yok)",
+    "Ana oyuncunun eksikliği (kadro verisi yok)",
+    "Taktik değişikliği (taktik verisi yok)",
+    "Hava koşulları (hava verisi yok)",
+]
+
+MODEL_NAMES = {
+    "dixon_coles": "Dixon-Coles", "poisson": "Poisson", "elo_logit": "Elo",
+    "logistic": "Lojistik regresyon", "lightgbm": "LightGBM",
+}  # fmt: skip
+
+
+def model_audit(
+    component_probs: dict[str, Any] | None, weights: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Model çatışma denetimi: her modelin favorisi, ağırlığı ve modeller arası en büyük fark."""
+    comps = {k: v for k, v in (component_probs or {}).items() if isinstance(v, dict)}
+    if not comps:
+        return {"models": [], "level": "veri yok", "note": "Bileşen model çıktısı kaydedilmemiş."}
+    rows: list[dict[str, Any]] = []
+    for name, probs in comps.items():
+        fav = max(("home", "draw", "away"), key=lambda k: float(probs.get(k, 0)))
+        rows.append({
+            "model": MODEL_NAMES.get(name, name),
+            "pick": LETTER[fav],
+            "weight": round(float((weights or {}).get(name, 0.0)), 3),
+        })  # fmt: skip
+    spread = max(
+        max(float(p.get(k, 0)) for p in comps.values())
+        - min(float(p.get(k, 0)) for p in comps.values())
+        for k in ("home", "draw", "away")
+    )
+    picks = {r["pick"] for r in rows}
+    level = "yüksek" if spread >= 0.15 or len(picks) > 1 else "orta" if spread >= 0.08 else "düşük"
+    lead = max(rows, key=lambda r: r["weight"])
+    note = (
+        "Modeller aynı sonucu öne çıkarıyor."
+        if len(picks) == 1
+        else f"Modeller farklı sonuçları öne çıkarıyor; en yüksek ağırlıklı model "
+        f"({lead['model']}) MS {lead['pick']} diyor. Ağırlıklar test dönemindeki başarıya göre "
+        "belirlenir."
+    )
+    return {"models": rows, "level": level, "note": note}
+
+
 # --- Kısa gerekçe ---------------------------------------------------------------------------------
 
 
@@ -235,6 +353,7 @@ def decide(
     fixture_id: int = 0,
     similar: dict[str, Any] | None = None,
     traits: dict[str, list[dict[str, Any]]] | None = None,
+    component_probs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     features = features or {}
     dq = data_quality or {}
@@ -258,11 +377,13 @@ def decide(
             "verdict": "ELE",
             "candidate": None,
             "summary": [],
+            "risk": "YÜKSEK",
+            "score_alternatives": [],
+            "scenarios": [],
+            "unsimulated": UNSIMULATED,
+            "model_audit": model_audit(component_probs, components),
             "play": False,
-            "decisions": {
-                k: dict(skipped)
-                for k in ("banko", "score", "btts", "first_half", "second_half", "total")
-            },
+            "decisions": {k: dict(skipped) for k in DECISION_LINES},
             "play_reasons": reasons,
             "coverage": cov,
             "contradictions": [],
@@ -300,12 +421,31 @@ def decide(
         banko = line(pick.market.label)
         banko["market"], banko["pick"] = pick.market.code, pick.market.pick
 
-    # 2) DİREKT SKOR: ortak dağılımın en olası skoru.
-    i, j = max(
-        ((i, j) for i in range(len(m)) for j in range(len(m[i]))), key=lambda c: m[c[0]][c[1]]
+    # 2) DİREKT SKOR + alternatif skor adayları (ortak dağılımın en olası üç skoru).
+    ranked = sorted(
+        ((i, j) for i in range(len(m)) for j in range(len(m[i]))),
+        key=lambda c: m[c[0]][c[1]],
+        reverse=True,
     )
+    i, j = ranked[0]
     score = line(f"{i}-{j}")
     score["home"], score["away"] = i, j
+    alternatives = [{"home": x, "away": y, "value": f"{x}-{y}"} for x, y in ranked[:3]]
+
+    # MAÇ SONUCU (1/X/2) ve EN GÜÇLÜ BAHİS (banko olmasa da).
+    res = _result(m)
+    fav_letter = max(res, key=lambda k: res[k])
+    result = (
+        line(f"MS {fav_letter}")
+        if res[fav_letter] >= RESULT_MIN_P
+        else line(ELE, "Maç sonucunda belirgin favori yok.")
+    )
+    result["pick"] = fav_letter
+    if pick is not None and pick.probability >= BEST_BET_MIN_P:
+        best_bet = line(pick.market.label)
+        best_bet["market"], best_bet["pick"] = pick.market.code, pick.market.pick
+    else:
+        best_bet = line(ELE, "Hiçbir bahis türünde güçlü tercih yok.")
 
     # 3) KG
     kg_yes = sum(m[i][j] for i in range(1, len(m)) for j in range(1, len(m[i])))
@@ -330,38 +470,72 @@ def decide(
         total = line(ELE, "Gol çizgilerinde net eğilim yok.")
 
     # 4–5) İLK YARI / İKİNCİ YARI: yalnızca ilk yarı modeli testten geçtiyse.
+    sims: list[dict[str, str]] = []
     if has_half:
         rh, ra = float(fh["split"]["home"]), float(fh["split"]["away"])  # type: ignore[index]
-        v1, r1 = _half_call(_thin(m, rh, ra), "İY")
+        htm = _thin(m, rh, ra)
+        v1, r1 = _half_call(htm, "İY")
         v2, r2 = _half_call(_thin(m, 1 - rh, 1 - ra), "2Y")
         first_half, second_half = line(v1, r1), line(v2, r2)
+        x, y = max(
+            ((x, y) for x in range(len(htm)) for y in range(len(htm[x]))),
+            key=lambda c: htm[c[0]][c[1]],
+        )
+        first_half_score = line(f"İY {x}-{y}")
+        first_half_score["home"], first_half_score["away"] = x, y
+        fav_key = {"1": "home", "X": "draw", "2": "away"}[fav_letter]
+        sims = scenarios(m, (rh, ra), fav_key)
     else:
         why = "İlk yarı modeli bu ligde testten geçmedi; yarı tahmini verilmiyor."
         first_half, second_half = line(ELE, why), line(ELE, why)
+        first_half_score = line(ELE, why)
 
     play = banko["value"] != ELE
     if not play and not reasons:
         reasons.append(banko["reason"] or "Banko seçim yok.")
     verdict = "BANKO" if play else "ADAY" if candidate else "ELE"
+    best_p = pick.probability if pick is not None else 0.0
+    risk = (
+        "YÜKSEK"
+        if reasons and not play and not candidate
+        else "DÜŞÜK"
+        if best_p >= BANKO_MIN_P and not conflicts
+        else "ORTA"
+        if best_p >= 0.70
+        else "YÜKSEK"
+    )
     return {
         "version": VERSION,
         "verdict": verdict,
         "candidate": candidate,
         "summary": summary(features, one_x_two, similar, traits),
+        "risk": risk,
+        "score_alternatives": alternatives,
+        "scenarios": sims,
+        "unsimulated": UNSIMULATED,
+        "model_audit": model_audit(component_probs, components),
         "play": play,
         "decisions": {
             "banko": banko,
+            "result": result,
             "score": score,
+            "first_half_score": first_half_score,
             "btts": btts,
             "first_half": first_half,
             "second_half": second_half,
             "total": total,
+            "best_bet": best_bet,
         },
         "play_reasons": reasons if not play else [],
         "coverage": cov,
         "contradictions": conflicts,
     }
 
+
+DECISION_LINES = (
+    "banko", "result", "score", "first_half_score", "btts", "first_half", "second_half",
+    "total", "best_bet",
+)  # fmt: skip
 
 # --- Sonuç takibi --------------------------------------------------------------------------------
 
@@ -394,6 +568,20 @@ def evaluate(
     c = decision.get("candidate")
     out["candidate"] = bool(market(c["market"], c["pick"]).predicate(h, a, -1, -1)) if c else None
     out["score"] = d["score"].get("home") == h and d["score"].get("away") == a
+    alts = decision.get("score_alternatives") or []
+    out["score_top3"] = any(s["home"] == h and s["away"] == a for s in alts[:3]) if alts else None
+    r = d.get("result") or {"value": ELE}
+    out["result"] = None if r["value"] == ELE else _hit(r["pick"], h, a)
+    bb = d.get("best_bet") or {"value": ELE}
+    out["best_bet"] = (
+        None
+        if bb["value"] == ELE
+        else bool(market(bb["market"], bb["pick"]).predicate(h, a, -1, -1))
+    )
+    fhs = d.get("first_half_score") or {"value": ELE}
+    out["first_half_score"] = (
+        None if fhs["value"] == ELE or ht is None else (fhs["home"], fhs["away"]) == tuple(ht)
+    )
     kg = d["btts"]["value"]
     out["btts"] = None if kg == ELE else ((h > 0 and a > 0) == (kg == "KG VAR"))
     out["total"] = None if d["total"]["value"] == ELE else _hit(d["total"]["value"], h, a)

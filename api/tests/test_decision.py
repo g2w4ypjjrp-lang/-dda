@@ -101,7 +101,8 @@ def test_evaluate_results() -> None:
     res = protocol.evaluate(d, (h, a), (min(h, 1), 0))
     assert res["score"] is True and res["btts"] is (h == 0 or a == 0)
     assert set(res) == {
-        "banko", "candidate", "score", "btts", "first_half", "second_half", "total",
+        "banko", "candidate", "result", "score", "score_top3", "first_half_score", "btts",
+        "first_half", "second_half", "total", "best_bet",
     }  # fmt: skip
     assert protocol._hit("2.5 ÜST", 2, 1) is True and protocol._hit("İY X", 0, 0) is True
     assert protocol._hit("2Y 1.5 ALT", 1, 0) is True and protocol._hit("1.5 ÜST", 1, 0) is False
@@ -131,3 +132,36 @@ def test_verdict_levels_and_summary() -> None:
     # Zayıf benzerlik kanıtı açıkça yazılır.
     weak = _decide(probs, similar={**sim, "n": 12, "strength": "zayıf"})
     assert "zayıf kanıt" in " ".join(weak["summary"])
+
+
+def test_v3_score_candidates_scenarios_and_model_audit() -> None:
+    """Sürüm 3: maç sonucu, skor adayları, İY skoru, en güçlü bahis, risk, senaryolar, model denetimi."""
+    probs = {**markets(2.2, 0.8), "first_half": first_half(2.2, 0.8)}
+    comps = {
+        "dixon_coles": {"home": 0.62, "draw": 0.22, "away": 0.16},
+        "lightgbm": {"home": 0.41, "draw": 0.30, "away": 0.29},
+    }
+    d = _decide(probs, component_probs=comps, components={"dixon_coles": 0.7, "lightgbm": 0.3})
+    dec = d["decisions"]
+    assert dec["result"]["value"] == "MS 1" and dec["best_bet"]["value"] != protocol.ELE
+    alts = d["score_alternatives"]
+    assert len(alts) == 3 and alts[0]["value"] == dec["score"]["value"]
+    assert dec["first_half_score"]["value"].startswith("İY ")
+    assert d["risk"] in ("DÜŞÜK", "ORTA", "YÜKSEK")
+    names = [s["name"] for s in d["scenarios"]]
+    assert "İlk yarı golsüz biterse" in names and any("geriye düşerse" in n for n in names)
+    assert all("%" not in s["text"] for s in d["scenarios"])
+    assert any("Kırmızı kart" in u for u in d["unsimulated"])  # simüle edilmeyen: veri yok
+    audit = d["model_audit"]
+    assert {m["model"] for m in audit["models"]} == {"Dixon-Coles", "LightGBM"}
+    assert audit["level"] == "yüksek"  # iki model arasında ev sahibi için 0,21 fark
+    # Sonuç takibi: top-3 skor, maç sonucu, en güçlü bahis, İY skoru.
+    h, a = alts[2]["home"], alts[2]["away"]
+    res = protocol.evaluate(d, (h, a), (0, 0))
+    assert res["score_top3"] is True and res["score"] is False
+    assert res["result"] is (h > a)
+    assert res["first_half_score"] is (dec["first_half_score"]["value"] == "İY 0-0")
+    # İY modeli yoksa İY skoru ve senaryolar yok (uydurulmaz).
+    no_half = _decide(markets(2.2, 0.8))
+    assert no_half["decisions"]["first_half_score"]["value"] == protocol.ELE
+    assert no_half["scenarios"] == []

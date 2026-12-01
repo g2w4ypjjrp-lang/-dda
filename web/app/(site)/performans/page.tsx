@@ -7,7 +7,7 @@ import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAx
 import { Card, CardHeader, Empty, ErrorState, Skeleton, Stat } from "@/components/ui";
 import { api } from "@/lib/api";
 import { num, pct } from "@/lib/format";
-import type { DecisionKey, LearningReport, Performance, ReviewPicks } from "@/lib/types";
+import type { LearningReport, Performance, ResultKey, ReviewPicks } from "@/lib/types";
 
 const METHOD = [
   { t: "Zaman sıralı test", d: "Model, ayar seçiminde hiç kullanılmamış sonraki dönemde ölçülür; geçmişe bakarak kendini kandıramaz." },
@@ -16,8 +16,9 @@ const METHOD = [
   { t: "Kalibrasyon", d: "\"%60\" dediğimiz maçların yaklaşık %60'ı gerçekleşmeli. Grafikteki noktalar köşegene ne kadar yakınsa o kadar iyi." },
 ];
 
-const DECISION_LABELS: Record<DecisionKey | "candidate", string> = {
-  banko: "Banko", candidate: "Aday", score: "Direkt skor", btts: "KG var / yok", first_half: "İlk yarı", second_half: "İkinci yarı", total: "Toplam gol",
+const DECISION_LABELS: Record<ResultKey, string> = {
+  banko: "Banko", candidate: "Aday", result: "Maç sonucu (1X2)", score: "Doğru skor (Top-1)", score_top3: "Skor ilk 3 aday",
+  first_half_score: "İlk yarı skoru", btts: "KG var / yok", first_half: "İlk yarı", second_half: "İkinci yarı", total: "Toplam gol", best_bet: "En güçlü bahis",
 };
 const PERIODS = [{ key: "day", label: "Günlük" }, { key: "week", label: "Haftalık" }, { key: "month", label: "Aylık" }] as const;
 
@@ -85,9 +86,9 @@ function DecisionRecord({ d }: { d: NonNullable<Performance["decisions"]> }) {
       {d.settled === 0 ? (
         <Empty title="Henüz sonuçlanmış karar yok">Maçlar bittikçe her kararın tutup tutmadığı burada sayılır. Örnek veya tahmini rakam gösterilmez.</Empty>
       ) : (
-        <div className="grid gap-4 p-5 sm:grid-cols-4 lg:grid-cols-7">
-          {(Object.keys(DECISION_LABELS) as (DecisionKey | "candidate")[]).map((k) => {
-            const s = d.stats[k];
+        <div className="grid gap-4 p-5 sm:grid-cols-3 lg:grid-cols-6">
+          {(Object.keys(DECISION_LABELS) as ResultKey[]).map((k) => {
+            const s = d.stats[k] ?? { made: 0, hit: 0 };
             return (
               <div key={k} className="rounded-ctl border border-line bg-bg-elevated px-4 py-3">
                 <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-text-2">{DECISION_LABELS[k]}</div>
@@ -98,6 +99,26 @@ function DecisionRecord({ d }: { d: NonNullable<Performance["decisions"]> }) {
           })}
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Gerçek başarı testi: eğitimde hiç görülmemiş test döneminde (walk-forward) ölçülen isabet. */
+function ModelTests({ rows }: { rows: NonNullable<Performance["model_tests"]> }) {
+  if (!rows.length) return null;
+  const f = (hit: number | null, n: number | null) => (hit != null && n ? `${hit}/${n}` : "veri yok");
+  return (
+    <Card className="mt-6">
+      <CardHeader eyebrow="Gerçek başarı testi" title="Görülmemiş test döneminde isabet (lig bazında)" />
+      <div className="overflow-x-auto">
+        <table className="mi-table w-full min-w-[640px] text-[12.5px]">
+          <thead><tr className="text-left text-text-2"><th className="px-4 py-2 font-medium">Lig</th><th className="px-2 py-2 font-medium">Test maçı</th><th className="px-2 py-2 font-medium">Doğru skor (Top-1)</th><th className="px-2 py-2 font-medium">Skor ilk 3</th><th className="px-2 py-2 font-medium">KG</th><th className="px-2 py-2 font-medium">2.5 alt/üst</th><th className="px-2 py-2 font-medium">Log loss</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.scope} className="border-t border-line"><td className="px-4 py-2">{r.scope}</td><td className="num px-2">{r.score_n ?? r.n ?? "—"}</td><td className="num px-2">{f(r.top1_hits, r.score_n)}</td><td className="num px-2">{f(r.top3_hits, r.score_n)}</td><td className="num px-2">{f(r.btts_hits, r.score_n)}</td><td className="num px-2">{f(r.over_under_25_hits, r.score_n)}</td><td className="num px-2">{num(r.log_loss, 3)}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="px-5 py-3 text-[11.5px] text-text-2">Her ligin son döneminin maçları eğitimde kullanılmadan, yalnızca maçtan önce bilinenlerle tahmin edilip gerçek sonuçla karşılaştırılır. "veri yok": model bu ölçümden önce eğitildi; haftalık yeniden eğitimde dolar. ROI ve CLV için oran verisi gerekir (M-G2).</p>
     </Card>
   );
 }
@@ -115,6 +136,7 @@ export default function PerformancePage() {
       </p>
 
       {d?.decisions && <DecisionRecord d={d.decisions} />}
+      {d?.model_tests && <ModelTests rows={d.model_tests} />}
       <LearningReportSection />
 
       {q.isLoading ? (

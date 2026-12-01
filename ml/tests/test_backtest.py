@@ -80,3 +80,15 @@ def test_fingerprint_and_minimum_data() -> None:
     assert fingerprint(matches) == fingerprint(list(reversed(matches)))
     with pytest.raises(ValueError, match="yetersiz"):
         train(matches[:100])
+
+
+def test_exact_score_accuracy_on_unseen_test_period(result: TrainingResult) -> None:
+    """Gerçek başarı testi: görülmemiş test döneminde Top-1 / Top-3 doğru skor, KG, 2.5 alt/üst."""
+    st = result.score_test
+    assert st["method"] == "walk_forward_dixon_coles"
+    assert st["n"] >= 50 and 0 <= st["top1_hits"] <= st["top3_hits"] <= st["n"]
+    # Sentetik ligde gerçek dağılım biliniyor: Top-3 isabeti rastgele bir skordan belirgin iyi
+    # (en olası üç skor tipik olarak maçların ~%25-35'ini kapsar).
+    assert st["top3_hits"] / st["n"] > 0.15
+    assert 0.4 < st["btts_hits"] / st["n"] < 0.9 and 0.4 < st["over_under_25_hits"] / st["n"] < 0.9
+    assert summary(result)["score_test"] == st

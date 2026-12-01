@@ -34,6 +34,7 @@ import optuna
 from numpy.typing import NDArray
 
 from mi_ml.calibration import TemperatureScaler
+from mi_ml.dixon_coles import DixonColes, UnknownTeam
 from mi_ml.ensemble import combine, fit_weights
 from mi_ml.features import RESULT_DELAY, FeatureRow, Match, build_features
 from mi_ml.metrics import evaluate, log_loss
@@ -75,6 +76,7 @@ class TrainingResult:
     trained_until: datetime
     n_rows: int
     periods: dict[str, Any] = field(default_factory=dict)
+    score_test: dict[str, Any] = field(default_factory=dict)  # doğru skor / KG / alt-üst isabeti
 
 
 def fingerprint(matches: Sequence[Match]) -> str:
@@ -196,6 +198,50 @@ def _component_predictions(
     }
 
 
+def score_accuracy(
+    played: Sequence[Match], test_rows: Sequence[FeatureRow], *, window_days: int, xi: float
+) -> dict[str, Any]:
+    """Görülmemiş test döneminde skor modelinin gerçek isabeti (walk-forward).
+
+    Her pencerenin başında Dixon-Coles yalnızca o ana kadar kesinleşmiş maçlarla yeniden
+    eğitilir; pencere içindeki maçlar için Top-1 / Top-3 doğru skor, KG ve 2.5 alt/üst
+    kararlarının tutma sayıları hesaplanır (karar = en olası taraf)."""
+    rows = sorted(test_rows, key=lambda r: r.match.kickoff_at)
+    n = top1 = top3 = btts = ou = 0
+    i = 0
+    while i < len(rows):
+        start = rows[i].match.kickoff_at
+        end = start + timedelta(days=window_days)
+        batch = [r for r in rows[i:] if r.match.kickoff_at < end]
+        i += len(batch)
+        known = [m for m in played if m.kickoff_at + RESULT_DELAY <= start]
+        if len(known) < 50:
+            continue
+        model = DixonColes(xi=xi).fit(known, as_of=start)
+        for r in batch:
+            try:
+                sm = model.score_matrix(r.match.home, r.match.away)
+            except UnknownTeam:
+                continue
+            h, a = r.match.home_goals, r.match.away_goals
+            top = [(s["home"], s["away"]) for s in sm.correct_scores(3)]
+            n += 1
+            top1 += top[0] == (h, a)
+            top3 += (h, a) in top
+            p_btts = sm.btts()["yes"]
+            btts += (p_btts >= 0.5) == (h > 0 and a > 0)
+            p_over = sm.over_under()["2.5"]["over"]
+            ou += (p_over >= 0.5) == (h + a > 2)
+    return {
+        "n": n,
+        "top1_hits": top1,
+        "top3_hits": top3,
+        "btts_hits": btts,
+        "over_under_25_hits": ou,
+        "method": "walk_forward_dixon_coles",
+    }
+
+
 def train(matches: Sequence[Match], cfg: TrainConfig | None = None) -> TrainingResult:
     cfg = cfg or TrainConfig()
     played = sorted((m for m in matches if m.played), key=lambda m: m.kickoff_at)
@@ -248,6 +294,8 @@ def train(matches: Sequence[Match], cfg: TrainConfig | None = None) -> TrainingR
         np.tile(prior, (int(tmask.sum()), 1)), y_test[tmask]
     )
 
+    score_test = score_accuracy(played, test_rows, window_days=cfg.window_days, xi=cfg.xi)
+
     # --- Üretim modelleri: tüm veriyle ---------------------------------------------------------
     final = {c: make(c, gbm_params, cfg.xi).fit(rows, played) for c in kept}
     gbm = final.get("gbm")
@@ -272,6 +320,7 @@ def train(matches: Sequence[Match], cfg: TrainConfig | None = None) -> TrainingR
             "validation": _span(val_rows),
             "test": _span(test_rows),
         },
+        score_test=score_test,
     )
 
 
@@ -294,6 +343,7 @@ def summary(result: TrainingResult) -> dict[str, Any]:
                 "validation": result.validation,
                 "test": result.test,
                 "periods": result.periods,
+                "score_test": result.score_test,
                 "n_rows": result.n_rows,
             },
             default=float,

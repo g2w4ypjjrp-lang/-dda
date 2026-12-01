@@ -137,6 +137,9 @@ async def test_performance_only_from_settled(
     async with new_client(app) as c:
         empty = (await c.get("/v1/predictions/performance")).json()
         assert empty["data_status"] == "no_settled_predictions" and "brier" not in empty
+        # Görülmemiş test dönemi isabeti şampiyon modelden (bu tohumda skor testi kaydı yok).
+        assert [t["scope"] for t in empty["model_tests"]] == ["competition:1"]  # kapsam boş
+        assert empty["model_tests"][0]["top3_hits"] is None
         sql.execute(
             "INSERT INTO ml_prediction_outcomes (prediction_id, settled_at, home_goals, away_goals, outcome, brier, log_loss)"
             " VALUES (%s, %s, 2, 0, 'home', 0.38, 0.693), (%s, %s, 1, 1, 'draw', NULL, NULL)",

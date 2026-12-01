@@ -88,12 +88,77 @@ class LegIn(BaseModel):
     prediction_id: int = Field(ge=1)
     market: str = Field(max_length=16)
     pick: str = Field(max_length=16)
+    # Kullanıcının Nesine'de gördüğü oran (elle girilir; sistem Nesine'den veri çekmez).
+    odds: float | None = Field(default=None, ge=1.01, le=1000)
 
 
 class SaveBody(BaseModel):
     profile: Literal["low", "balanced", "high", "manual", "target"] = "manual"
     legs: list[LegIn] = Field(min_length=1, max_length=20)
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+TRANSFER = {
+    "automatic": False,
+    "reason": (
+        "Nesine'nin herkese açık bir kupon aktarma, kupon kaydetme veya hesap bağlama "
+        "arayüzü yok; oran ve hesap sunucuları otomatik erişime kapalı (robots.txt). "
+        "Bu yüzden kupon Nesine'ye otomatik aktarılmaz ve hesabınıza bağlanılmaz."
+    ),
+    "manual_steps": [
+        "Nesine'de kendi hesabınızla oturum açın (şifreniz bu sitede hiç istenmez).",
+        "Aşağıdaki listedeki maçları ve bahis türlerini Nesine'de bulun.",
+        "Nesine'deki oranları bu sayfadaki oran alanlarına girip değerlendirmeyi güncelleyin.",
+        "Oynayıp oynamamaya, ne kadar oynayacağınıza siz karar verirsiniz; bu site bahis yapmaz.",
+    ],
+}
+
+
+def apply_entered_odds(draft: dict[str, Any], legs: list[LegIn]) -> dict[str, Any]:
+    """Kullanıcının Nesine'den elle girdiği oranlarla kupon değerlendirmesi.
+
+    Oranlar doğrulanmaz (sistem Nesine'ye bağlanmaz); kaynağı "kullanıcı girişi" olarak yazılır.
+    Oranın ima ettiği olasılık = 1/oran (bahis marjı dahil, bu yüzden toplamları %100'ü aşar).
+    Model adil oranıyla karşılaştırma bilgi amaçlıdır; kazanç garantisi değildir."""
+    draft["transfer"] = TRANSFER
+    entered = [leg.odds for leg in legs]
+    if not any(entered):
+        draft["market"] = None
+        return draft
+    fixtures = [leg["fixture_id"] for leg in draft["legs"]]
+    for leg, o in zip(draft["legs"], entered, strict=True):
+        p = float(leg["probability"])
+        leg["model_fair_odds"] = round(1 / p, 2) if p > 0 else None
+        leg["entered_odds"] = o
+        if o:
+            leg["market_view"] = (
+                "Girilen oran, modelin adil oranından yüksek: model bu seçimi piyasadan daha "
+                "olası görüyor."
+                if o > 1 / p * 1.03
+                else "Girilen oran, modelin adil oranından düşük: piyasa bu seçimi modelden "
+                "daha olası görüyor; model avantajı yok."
+                if o < 1 / p * 0.97
+                else "Girilen oran modelin adil oranına yakın."
+            )
+    complete = all(entered)
+    total = 1.0
+    for o in entered:
+        total *= o or 1.0
+    jp = float(draft["joint_probability"])
+    draft["market"] = {
+        "source": "Kullanıcı girişi (Nesine'den elle)",
+        "complete": complete,
+        "missing": sum(o is None for o in entered),
+        "total_odds": round(total, 2) if complete else None,
+        "model_fair_odds": round(1 / jp, 2) if jp > 0 else None,
+        "same_match_warning": len(set(fixtures)) < len(fixtures),
+        "note": (
+            "Toplam oran seçim oranlarının çarpımıdır. Oranlar sizin girdiğiniz değerlerdir; "
+            "maç başlamadan değişebilir. Aynı maçtan birden fazla seçim Nesine'de kombine "
+            "edilemeyebilir."
+        ),
+    }
+    return draft
 
 
 def _bounds(day: date, days: int = 1) -> tuple[datetime, datetime]:
@@ -295,6 +360,7 @@ async def coupon_view(db: AsyncSession, coupon: Coupon) -> dict[str, Any]:
         "settled_at": coupon.settled_at.isoformat() if coupon.settled_at else None,
         "joint_probability": coupon.joint_probability,
         "evaluation": coupon.evaluation,
+        "entered_odds": (coupon.params or {}).get("entered_odds"),
         "legs": [
             {
                 "position": leg.position,
@@ -442,6 +508,7 @@ def create_coupons_router() -> APIRouter:
                     i["decision"] = {
                         "play": d["play"],
                         "verdict": d["verdict"],
+                        "risk": d["risk"],
                         "candidate": (d.get("candidate") or {}).get("value"),
                         **{k: d["decisions"][k]["value"] for k in d["decisions"]},
                     }
@@ -537,7 +604,7 @@ def create_coupons_router() -> APIRouter:
         await flags.require(db, "coupons_enabled")
         _check_plan(await access_for(db, user.user.id, services.clock()), body)
         draft, _ = await _resolve(db, body, services.clock())
-        return draft
+        return apply_entered_odds(draft, body.legs)
 
     @router.post("/v1/coupons", status_code=201)
     async def save(
@@ -548,6 +615,8 @@ def create_coupons_router() -> APIRouter:
         _check_plan(await access_for(db, user.user.id, services.clock()), body)
         now = services.clock()
         draft, legs = await _resolve(db, body, now)
+        apply_entered_odds(draft, body.legs)
+        entered = [leg.odds for leg in body.legs]
         coupon = Coupon(
             user_id=user.user.id,
             created_at=now,
@@ -556,9 +625,16 @@ def create_coupons_router() -> APIRouter:
             ),
             profile=body.profile,
             params={
-                k: v
-                for k, v in body.params.items()
-                if k in ("date", "days", "size", "competition_ids", "markets", "target_odds")
+                **{
+                    k: v
+                    for k, v in body.params.items()
+                    if k in ("date", "days", "size", "competition_ids", "markets", "target_odds")
+                },
+                **(
+                    {"entered_odds": entered, "odds_source": "user_entered_nesine"}
+                    if any(entered)
+                    else {}
+                ),
             },
             legs_count=len(legs),
             joint_probability=draft["joint_probability"],

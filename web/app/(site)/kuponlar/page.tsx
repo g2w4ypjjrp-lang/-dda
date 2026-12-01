@@ -87,11 +87,66 @@ function VirtualTicket({ couponId, probability }: { couponId: number; probabilit
   );
 }
 
+interface MarketEval {
+  market: { source: string; complete: boolean; missing: number; total_odds: number | null; model_fair_odds: number | null; same_match_warning: boolean; note: string } | null;
+  transfer: { automatic: boolean; reason: string; manual_steps: string[] };
+  legs: (DraftLeg & { entered_odds?: number | null; model_fair_odds?: number | null; market_view?: string })[];
+}
+
+const parseOdds = (v: string | undefined) => {
+  const n = Number((v ?? "").replace(",", "."));
+  return Number.isFinite(n) && n >= 1.01 ? n : null;
+};
+
+/** Nesine'ye elle taşıma: oranları kullanıcı girer; sistem Nesine'ye bağlanmaz, bahis yapmaz. */
+function NesinePanel({ d, odds, setOdds }: { d: Draft; odds: Record<number, string>; setOdds: (o: Record<number, string>) => void }) {
+  const [copied, setCopied] = useState(false);
+  const evalOdds = useMutation({
+    mutationFn: () => post<MarketEval>("/v1/coupons/preview", { profile: d.profile === "target" ? "target" : "manual", legs: d.legs.map((l, i) => ({ prediction_id: l.prediction_id, market: l.market, pick: l.pick, odds: parseOdds(odds[i]) })) }),
+  });
+  const m = evalOdds.data?.market;
+  const text = d.legs.map((l, i) => `${l.home} – ${l.away}: ${l.label}${parseOdds(odds[i]) ? ` (oran ${parseOdds(odds[i])})` : ""}`).join("\n");
+  return (
+    <div className="space-y-3 border-t border-line px-5 py-4" data-testid="nesine-panel">
+      <div className="text-[13px] font-semibold">Nesine oranlarıyla değerlendir <span className="font-normal text-text-2">(isteğe bağlı, oranları Nesine'den siz girersiniz)</span></div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {d.legs.map((l, i) => (
+          <label key={`${l.prediction_id}-${l.market}-${l.pick}`} className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2 text-[12.5px]">
+            <span className="min-w-0 truncate text-text-2">{l.home} – {l.away} · {l.label}</span>
+            <input aria-label={`${l.home} – ${l.away} ${l.label} Nesine oranı`} inputMode="decimal" placeholder="oran" value={odds[i] ?? ""} onChange={(e) => setOdds({ ...odds, [i]: e.target.value })} className="num h-8 w-20 shrink-0 rounded-ctl border border-line-strong bg-bg px-2 text-sm text-text" />
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" loading={evalOdds.isPending} onClick={() => evalOdds.mutate()}>Oranlarla değerlendir</Button>
+        <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard?.writeText(text).then(() => setCopied(true)); }}>{copied ? "Kopyalandı" : "Kupon listesini kopyala"}</Button>
+      </div>
+      <FormError error={evalOdds.error} />
+      {m && (
+        <div className="space-y-1.5 rounded-ctl border border-line bg-bg-elevated px-4 py-3 text-[12.5px]">
+          <p><strong>Toplam oran (girdiğiniz):</strong> <span className="num">{m.total_odds ?? `eksik (${m.missing} seçim)`}</span> · <strong>Model adil oranı:</strong> <span className="num">{m.model_fair_odds}</span></p>
+          <ul className="list-disc space-y-1 pl-5 text-text-2">{evalOdds.data!.legs.filter((l) => l.market_view).map((l) => <li key={`${l.prediction_id}-${l.pick}`}>{l.home} – {l.away} ({l.label}): {l.market_view}</li>)}</ul>
+          {m.same_match_warning && <p className="text-amber">Aynı maçtan birden fazla seçim var; Nesine'de kombine edilemeyebilir.</p>}
+          <p className="text-[11.5px] text-muted">{m.source}. {m.note}</p>
+        </div>
+      )}
+      <div className="rounded-ctl border border-line px-4 py-3 text-[12px] text-text-2">
+        <p className="font-semibold text-text">Nesine'ye aktarım: otomatik değil</p>
+        <p className="mt-1">{evalOdds.data?.transfer.reason ?? "Nesine'nin herkese açık bir kupon aktarma veya hesap bağlama arayüzü yok; kupon otomatik aktarılmaz."}</p>
+        <ol className="mt-1.5 list-decimal space-y-0.5 pl-5">
+          {(evalOdds.data?.transfer.manual_steps ?? ["Nesine'de kendi hesabınızla oturum açın.", "Listedeki maçları ve bahis türlerini Nesine'de kendiniz seçin.", "Oynayıp oynamamaya siz karar verirsiniz; bu site bahis yapmaz."]).map((x) => <li key={x}>{x}</li>)}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
 function DraftCard({ d, eyebrow, title, note, onSaved }: { d: Draft; eyebrow: string; title: string; note?: string; onSaved?: () => void }) {
   const qc = useQueryClient();
   const [saved, setSaved] = useState<number | null>(null);
+  const [odds, setOdds] = useState<Record<number, string>>({});
   const save = useMutation({
-    mutationFn: () => post<Saved>("/v1/coupons", { profile: d.profile, params: d.params ?? {}, legs: d.legs.map((l) => ({ prediction_id: l.prediction_id, market: l.market, pick: l.pick })) }),
+    mutationFn: () => post<Saved>("/v1/coupons", { profile: d.profile, params: d.params ?? {}, legs: d.legs.map((l, i) => ({ prediction_id: l.prediction_id, market: l.market, pick: l.pick, odds: parseOdds(odds[i]) })) }),
     onSuccess: (c) => { setSaved(c.id); onSaved?.(); qc.invalidateQueries({ queryKey: ["coupons"] }); },
   });
   return (
@@ -127,6 +182,7 @@ function DraftCard({ d, eyebrow, title, note, onSaved }: { d: Draft; eyebrow: st
           <p className="text-[11.5px] text-muted">{d.assumption}</p>
         </div>
       </div>
+      <NesinePanel d={d} odds={odds} setOdds={setOdds} />
       <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-4">
         <Button onClick={() => save.mutate()} loading={save.isPending} disabled={saved !== null}>
           <Save className="size-4" aria-hidden />{saved ? "Kaydedildi" : "Kuponu kaydet"}

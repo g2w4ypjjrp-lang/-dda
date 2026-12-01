@@ -69,6 +69,7 @@ def _version_brief(v: ModelVersion) -> dict[str, Any]:
         "n_rows": v.n_rows,
         "test": {k: test.get(k) for k in ("n", "log_loss", "brier", "ece", "accuracy")},
         "first_half": (v.metrics or {}).get("first_half"),
+        "score_test": (v.metrics or {}).get("score_test"),
         "promoted_at": v.promoted_at.isoformat() if v.promoted_at else None,
     }
 
@@ -98,6 +99,7 @@ def decision_for(
     return protocol.decide(
         similar=(p.data_snapshot or {}).get("similar"),
         traits=traits,
+        component_probs=p.components,
         status=p.status,
         probabilities=p.probabilities,
         reliability=p.reliability,
@@ -272,7 +274,10 @@ def redact(view: dict[str, Any], access: Access) -> dict[str, Any]:
     return view
 
 
-DECISION_KEYS = ("banko", "candidate", "score", "btts", "first_half", "second_half", "total")
+DECISION_KEYS = (
+    "banko", "candidate", "result", "score", "score_top3", "first_half_score", "btts",
+    "first_half", "second_half", "total", "best_bet",
+)  # fmt: skip
 PERIODS = {"day": 1, "week": 7, "month": 30}
 
 
@@ -303,6 +308,36 @@ async def _decision_record(db: AsyncSession, since: Any) -> dict[str, Any]:
         "candidates": sum(r.verdict == "ADAY" for r in reviews),
         "stats": _stats(reviews),
     }
+
+
+async def _model_tests(db: AsyncSession) -> list[dict[str, Any]]:
+    """Şampiyon modellerin görülmemiş test dönemindeki gerçek isabeti (eğitimde ölçülür)."""
+    rows = (
+        await db.execute(select(ModelVersion).where(ModelVersion.status == "champion"))
+    ).scalars()
+    comp_names = dict((await db.execute(select(Competition.id, Competition.name))).all())
+    out = []
+    for v in rows:
+        m = v.metrics or {}
+        ens = m.get("test", {}).get("ensemble", {})
+        st = m.get("score_test") or {}
+        ids = (v.scope or {}).get("competition_ids") or []
+        out.append(
+            {
+                "scope": ", ".join(comp_names.get(i, str(i)) for i in ids) or v.scope_key,
+                "period": (m.get("periods") or {}).get("test"),
+                "n": ens.get("n"),
+                "accuracy_1x2": ens.get("accuracy"),
+                "brier": ens.get("brier"),
+                "log_loss": ens.get("log_loss"),
+                "score_n": st.get("n"),
+                "top1_hits": st.get("top1_hits"),
+                "top3_hits": st.get("top3_hits"),
+                "btts_hits": st.get("btts_hits"),
+                "over_under_25_hits": st.get("over_under_25_hits"),
+            }
+        )
+    return sorted(out, key=lambda r: r["scope"])
 
 
 async def learning_report(db: AsyncSession, now: Any, period: str) -> dict[str, Any]:
@@ -497,9 +532,11 @@ def create_predictions_router() -> APIRouter:
         published = [(p, o) for s, p, o in rows if s == "published" and p]
         abstained = sum(1 for s, _, _ in rows if s == "abstained")
         decisions = await _decision_record(db, since)
+        model_tests = await _model_tests(db)
         if not published:
             return {
                 "decisions": decisions,
+                "model_tests": model_tests,
                 "data_status": "no_settled_predictions",
                 "detail": "Henüz sonuçlanmış tahmin yok; performans metriği gösterilmez.",
                 "settled_published": 0,
@@ -523,6 +560,7 @@ def create_predictions_router() -> APIRouter:
         return {
             "data_status": "ok",
             "decisions": decisions,
+            "model_tests": model_tests,
             "first_half": first_half,
             "window_days": days,
             "settled_published": n,
