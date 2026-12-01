@@ -13,6 +13,7 @@ import { ApiError, api } from "@/lib/api";
 import { ago, fmtDate, fmtTime } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
 import type { FixtureDetail, Prediction, TeamStats } from "@/lib/types";
+import { DecisionCard, DecisionLockedCard, isDecision } from "@/components/decision";
 
 const STAT_ROWS: { key: keyof TeamStats; label: string; pct?: boolean; dec?: boolean }[] = [
   { key: "xg", label: "Gol beklentisi (xG)", dec: true },
@@ -203,7 +204,21 @@ export default function MatchDetailPage({ params }: { params: Promise<{ id: stri
 
       <div className="mt-5" role="tabpanel">
         {tab === "AI Analizi" &&
-          (prediction.isLoading ? <Skeleton className="h-96" /> : <PredictionPanel prediction={prediction.data} homeName={d.home.name} awayName={d.away.name} canAdd={!!me} />)}
+          (prediction.isLoading ? <Skeleton className="h-96" /> : (
+            <div className="space-y-5">
+              {prediction.data?.decision && (isDecision(prediction.data.decision)
+                ? <DecisionCard d={prediction.data.decision} />
+                : <DecisionLockedCard d={prediction.data.decision} />)}
+              {prediction.data?.decision && isDecision(prediction.data.decision) ? (
+                <details className="group">
+                  <summary className="cursor-pointer list-none text-[13px] font-medium text-text-2 hover:text-text">Ayrıntılı analiz (olasılıklar ve modeller) — göster</summary>
+                  <div className="mt-4"><PredictionPanel prediction={prediction.data} homeName={d.home.name} awayName={d.away.name} canAdd={!!me} /></div>
+                </details>
+              ) : (
+                <PredictionPanel prediction={prediction.data} homeName={d.home.name} awayName={d.away.name} canAdd={!!me} />
+              )}
+            </div>
+          ))}
         {tab === "İstatistikler" && (
           <Card>
             <CardHeader eyebrow="Karşılaştırma" title="Takım istatistikleri" />

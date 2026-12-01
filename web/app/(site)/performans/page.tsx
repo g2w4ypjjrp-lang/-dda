@@ -6,7 +6,7 @@ import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAx
 import { Card, CardHeader, Empty, ErrorState, Skeleton, Stat } from "@/components/ui";
 import { api } from "@/lib/api";
 import { num, pct } from "@/lib/format";
-import type { Performance } from "@/lib/types";
+import type { DecisionKey, Performance } from "@/lib/types";
 
 const METHOD = [
   { t: "Zaman sıralı test", d: "Model, ayar seçiminde hiç kullanılmamış sonraki dönemde ölçülür; geçmişe bakarak kendini kandıramaz." },
@@ -14,6 +14,35 @@ const METHOD = [
   { t: "Log loss", d: "Yanlış ve aşırı emin tahminleri sert cezalandırır. Tekdüze tahmin = 1.099; daha düşük daha iyi." },
   { t: "Kalibrasyon", d: "\"%60\" dediğimiz maçların yaklaşık %60'ı gerçekleşmeli. Grafikteki noktalar köşegene ne kadar yakınsa o kadar iyi." },
 ];
+
+const DECISION_LABELS: Record<DecisionKey, string> = {
+  banko: "Banko", score: "Direkt skor", btts: "KG var / yok", first_half: "İlk yarı", second_half: "İkinci yarı", total: "Toplam gol",
+};
+
+/** Karar kartının karnesi: kaç karar verildi, kaçı tuttu (ELE denenler sayılmaz). */
+function DecisionRecord({ d }: { d: NonNullable<Performance["decisions"]> }) {
+  return (
+    <Card className="mt-6">
+      <CardHeader eyebrow="A–Z protokolü" title="Karar kartının karnesi" action={<span className="text-[11.5px] text-muted">{d.settled} sonuçlanmış maç · {d.played} maçta OYNA</span>} />
+      {d.settled === 0 ? (
+        <Empty title="Henüz sonuçlanmış karar yok">Maçlar bittikçe her kararın tutup tutmadığı burada sayılır. Örnek veya tahmini rakam gösterilmez.</Empty>
+      ) : (
+        <div className="grid gap-4 p-5 sm:grid-cols-3 lg:grid-cols-6">
+          {(Object.keys(DECISION_LABELS) as DecisionKey[]).map((k) => {
+            const s = d.stats[k];
+            return (
+              <div key={k} className="rounded-ctl border border-line bg-bg-elevated px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-text-2">{DECISION_LABELS[k]}</div>
+                <div className="num mt-1 text-[22px] font-bold text-text">{s.made ? `${s.hit}/${s.made}` : "—"}</div>
+                <div className="text-[11.5px] text-text-2">{s.made ? "tuttu / verilen karar" : "karar verilmedi"}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export default function PerformancePage() {
   const q = useQuery({ queryKey: ["performance"], queryFn: () => api<Performance>("/v1/predictions/performance") });
@@ -26,6 +55,8 @@ export default function PerformancePage() {
         Bu sayfadaki her rakam, maç başlamadan önce kaydedilmiş ve sonradan değiştirilemeyen tahminlerden hesaplanır.
         Çekimser kalınan maçlar ayrıca sayılır.
       </p>
+
+      {d?.decisions && <DecisionRecord d={d.decisions} />}
 
       {q.isLoading ? (
         <Skeleton className="mt-6 h-72" />

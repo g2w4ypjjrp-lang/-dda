@@ -320,6 +320,7 @@ async def test_upcoming_strongest_picks_respect_plan(
         assert d["today"] == "2026-11-20" and d["next_match_day"] == "2026-11-20"
         assert d["markets"] == ["1x2", "double_chance"] and d["total"] == 4
         for item in d["items"]:
+            assert "decision" not in item  # anonim: karar kartı yok
             assert item["pick"]["market"] in ("1x2", "double_chance")
             # En olası seçim, favoriden (1X2) daha düşük olamaz: çifte şans onu kapsar.
             assert item["pick"]["probability"] >= item["favourite"]["probability"] - 1e-9
@@ -328,6 +329,10 @@ async def test_upcoming_strongest_picks_respect_plan(
         d = (await c.get("/v1/predictions/upcoming?days=2")).json()
         assert set(d["markets"]) == {"1x2", "double_chance", "total", "btts"}
         assert {i["pick"]["market"] for i in d["items"]} <= set(d["markets"])
+        # A–Z karar kartı özeti (yalnızca piyasa hakkıyla): yedi karar, yüzdesiz.
+        dec = d["items"][0]["decision"]
+        assert set(dec) == {"play", "banko", "score", "btts", "first_half", "second_half", "total"}
+        assert "-" in dec["score"] and "%" not in str(dec)
     # Başlamış maç listelenmez.
     clock.now = NOW + timedelta(hours=3, minutes=30)
     async with new_client(app) as c:

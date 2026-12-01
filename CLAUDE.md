@@ -90,4 +90,9 @@ yalnızca süs (`shadow: "neon"`, ev/deplasman renkleri) — metin renkleri kont
 (Ana Sayfa, Tahminler, Kupon Oluştur, Başarı Oranı). Kupon üretme `days` (1–7) penceresi; güvenilirlik eşikleri gevşetilmez.
 Sunucuda: `futbol.ps1 parola EPOSTA [-MfaSifirla]`, `futbol.ps1 paket EPOSTA`, `futbol.ps1 model-durum`.
 
+A–Z protokolü (`docs/15-az-protokol-raporu.md`): `mi_api/predictions/decision.py` maç başına 7 karar (BANKO, skor,
+KG, İY, 2Y, toplam gol, OYNA/ELE) + A–N veri kapsamı + çapraz kontrol; eşik altı → ELE; karne `performance.decisions`.
+Kaynakta olmayan veri (oyuncu, taktik, xG, haber, hava, oran) "veri yok" — uydurma. Kendini geliştirme:
+`mi-ml retrain-all` + `pipeline.auto_promote` (sınav + denetim kaydı), Windows haftalık görev `Futbol-egitim`.
+
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

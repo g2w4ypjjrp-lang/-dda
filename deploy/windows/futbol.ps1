@@ -1,6 +1,6 @@
 ﻿# futbol.canarslan.net.tr yönetim komutları (Yönetici PowerShell):
-#   futbol.ps1 durum | yonetici EPOSTA "AD SOYAD" | parola EPOSTA [-MfaSifirla] | paket EPOSTA [PRO|ELITE] | yedek | durdur | baslat | yeniden-baslat | loglar [api|web|tahmin]
-#              tahmin-hazirla [-Sezon 4] [-Deneme 25] [-SadeceEgit] [-Lig AD] | tahmin | model-durum | kaldir -Onay [-VeriyiSil]
+#   futbol.ps1 durum | yonetici EPOSTA "AD SOYAD" | parola EPOSTA [-MfaSifirla] | paket EPOSTA [PRO|ELITE] | yedek | durdur | baslat | yeniden-baslat | loglar [api|web|tahmin|egitim]
+#              tahmin-hazirla [-Sezon 4] [-Deneme 25] [-SadeceEgit] [-Lig AD] | tahmin | egitim | model-durum | kaldir -Onay [-VeriyiSil]
 param(
     [Parameter(Position = 0)][string]$Komut = 'durum',
     [Parameter(Position = 1)][string]$A1,
@@ -159,6 +159,7 @@ switch ($Komut) {
             -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'tahmin.ps1')`""
         Register-ScheduledTask -TaskPath $GorevYolu -TaskName 'Futbol-tahmin' -Action $is -Principal $kim -Settings $ayar `
             -Trigger $tetik -Force | Out-Null
+        Egitim-Gorevi-Kur   # haftalık kendini geliştirme (pazartesi 04:41)
         & (Join-Path $PSScriptRoot 'tahmin.ps1')
         Write-Host ''
         Yaz 'Sonuç:'
@@ -168,9 +169,16 @@ switch ($Komut) {
     }
     'loglar' {
         $h = 'api'; if ($A1) { $h = $A1 }
-        if ($h -eq 'tahmin') { Get-Content (Join-Path $Loglar 'tahmin.log') -Tail 40 -ErrorAction SilentlyContinue; break }
+        if ($h -in @('tahmin', 'egitim')) { Get-Content (Join-Path $Loglar "$h.log") -Tail 40 -ErrorAction SilentlyContinue; break }
         Get-Content (Join-Path $Loglar "$h.log") -Tail 60 -ErrorAction SilentlyContinue
         Get-Content (Join-Path $Loglar "$h.hata.log") -Tail 30 -ErrorAction SilentlyContinue
+    }
+    'egitim' {
+        # Kendini geliştirmeyi hemen çalıştır (normalde haftalık görev yapar).
+        if (-not (Test-Path $MlPy)) { Dur 'Tahmin motoru kurulu değil: önce futbol.ps1 tahmin-hazirla' }
+        Egitim-Gorevi-Kur
+        & (Join-Path $PSScriptRoot 'egitim.ps1')
+        Get-Content (Join-Path $Loglar 'egitim.log') -Tail 3 -ErrorAction SilentlyContinue
     }
     'model-durum' {
         # Lig başına model ve tahmin özeti (yalnızca okur).
@@ -209,7 +217,7 @@ WHERE p.kickoff_at > now() GROUP BY 1 ORDER BY 3 DESC;
     'kaldir' {
         if (-not $Onay) { Dur 'Kaldırmak için -Onay ekleyin (veriyi de silmek için ayrıca -VeriyiSil)' }
         Surecleri-Durdur
-        foreach ($h in @('api', 'web', 'tahmin')) { Unregister-ScheduledTask -TaskPath $GorevYolu -TaskName "Futbol-$h" -Confirm:$false -ErrorAction SilentlyContinue }
+        foreach ($h in @('api', 'web', 'tahmin', 'egitim')) { Unregister-ScheduledTask -TaskPath $GorevYolu -TaskName "Futbol-$h" -Confirm:$false -ErrorAction SilentlyContinue }
         if (Get-Service $PgServis -ErrorAction SilentlyContinue) {
             Stop-Service $PgServis -ErrorAction SilentlyContinue
             & (Join-Path $PgBin 'pg_ctl.exe') unregister -N $PgServis | Out-Host

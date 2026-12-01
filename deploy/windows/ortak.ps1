@@ -164,6 +164,18 @@ function Surecleri-Durdur {
     Remove-Item (Join-Path $PidDir '*.pid') -Force -ErrorAction SilentlyContinue
 }
 
+function Egitim-Gorevi-Kur {
+    # Kendini geliştirme: haftada bir (pazartesi 04:41) yeniden eğitim, en düşük yetkili hesapla.
+    $kim = New-ScheduledTaskPrincipal -UserId (Ag-Hizmeti-Adi) -LogonType ServiceAccount
+    $ayar = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+        -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew
+    $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '04:41'
+    $is = New-ScheduledTaskAction -Execute 'powershell.exe' `
+        -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'egitim.ps1')`""
+    Register-ScheduledTask -TaskPath $GorevYolu -TaskName 'Futbol-egitim' -Action $is -Principal $kim -Settings $ayar `
+        -Trigger $tetik -Force | Out-Null
+}
+
 function Ag-Hizmeti-Adi {
     # "NT AUTHORITY\NETWORK SERVICE" Türkçe Windows'ta farklı adlandırılır: SID'den çözülür.
     (New-Object Security.Principal.SecurityIdentifier('S-1-5-20')).Translate([Security.Principal.NTAccount]).Value

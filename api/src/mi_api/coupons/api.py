@@ -58,7 +58,7 @@ from mi_api.errors import ApiError
 from mi_api.football.api import TR
 from mi_api.football.models import Competition, Fixture, Season, Team
 from mi_api.ops import flags
-from mi_api.predictions.models import Prediction
+from mi_api.predictions.models import ModelVersion, Prediction
 from mi_api.virtual.service import settle_tickets
 
 DISCLAIMER = (
@@ -419,8 +419,30 @@ def create_coupons_router() -> APIRouter:
             db, start=start, end=start + timedelta(days=days), now=now, competition_ids=None
         )
         access = await access_for(db, user.user.id if user else None, now)
-        codes = MARKET_PLAN_CODES if access.allows("predictions.markets") else BASIC_CODES
+        full = access.allows("predictions.markets")
+        codes = MARKET_PLAN_CODES if full else BASIC_CODES
         items = [i for c in candidates if (i := _upcoming_item(c, codes)) is not None]
+        if full and items:
+            # A–Z protokolü kararları (yüzdesiz karar kartı özeti).
+            from mi_api.predictions.api import decision_for
+
+            ids = [i["prediction_id"] for i in items[:limit]]
+            rows = (
+                await db.execute(
+                    select(Prediction, ModelVersion, Fixture.referee)
+                    .join(ModelVersion, ModelVersion.id == Prediction.model_version_id)
+                    .join(Fixture, Fixture.id == Prediction.fixture_id)
+                    .where(Prediction.id.in_(ids))
+                )
+            ).all()
+            by_id = {p.id: decision_for(p, v, ref) for p, v, ref in rows}
+            for i in items[:limit]:
+                d = by_id.get(i["prediction_id"])
+                if d is not None:
+                    i["decision"] = {
+                        "play": d["play"],
+                        **{k: d["decisions"][k]["value"] for k in d["decisions"]},
+                    }
         first = min((c.info["kickoff_at"] for c in candidates), default=None)
         return {
             "days": days,

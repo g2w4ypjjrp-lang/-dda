@@ -4,6 +4,8 @@
     mi-ml predict --competition-id 12 [--horizon-days 7] [--bootstrap 30]
     mi-ml settle
     mi-ml predict-active        # şampiyon modeli olan tüm kapsamlar (Windows Zamanlanmış Görevi)
+    mi-ml retrain-all [--trials 10]   # kendini geliştirme: tüm kapsamları yeniden eğit,
+                                      # sınavı geçen yeni sürüm şampiyon olur (haftalık görev)
 
 Veritabanı adresi ``MI_DATABASE_URL`` ortam değişkeninden (API ile aynı ayarlar).
 """
@@ -24,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from mi_ml import jobs
 from mi_ml.backtest import TrainConfig
-from mi_ml.pipeline import predict_scope, settle, train_scope
+from mi_ml.pipeline import auto_promote, predict_scope, settle, train_scope
 from mi_ml.predict import Thresholds
 
 log = logging.getLogger("mi_ml")
@@ -38,6 +40,9 @@ def main(argv: list[str] | None = None) -> None:
     tr.add_argument("--trials", type=int, default=100)
     tr.add_argument("--window-days", type=int, default=30)
     tr.add_argument("--min-history", type=int, default=5)
+    tr.add_argument("--auto-promote", action="store_true", help="Sınavı geçerse şampiyon yap")
+    ra = sub.add_parser("retrain-all", help="Tüm kapsamları yeniden eğit (kendini geliştirme)")
+    ra.add_argument("--trials", type=int, default=10)
     pr = sub.add_parser("predict", help="Şampiyon modelle yaklaşan maçları tahmin et")
     pr.add_argument("--competition-id", type=int, action="append", required=True)
     pr.add_argument("--horizon-days", type=int, default=7)
@@ -67,11 +72,13 @@ def _run(args: argparse.Namespace, engine: Any, now: datetime) -> None:
                 n_trials=args.trials, window_days=args.window_days, min_history=args.min_history
             )
             version = train_scope(session, args.competition_id, cfg)
+            promotion = auto_promote(session, version, now=now) if args.auto_promote else None
             print(
                 json.dumps(
                     {
                         "model_version_id": version.id,
                         "status": version.status,
+                        "auto_promotion": promotion,
                         "components": version.components,
                         "excluded": version.excluded,
                         "test_ensemble": {
@@ -103,6 +110,8 @@ def _run(args: argparse.Namespace, engine: Any, now: datetime) -> None:
             )
         elif args.command == "settle":
             print(json.dumps({"settled": settle(session, now=now)}))
+        elif args.command == "retrain-all":
+            print(json.dumps(jobs.retrain_all(engine, now, trials=args.trials), ensure_ascii=False))
         elif args.command == "predict-active":
             print(json.dumps(jobs.predict_active(engine, now), ensure_ascii=False))
 

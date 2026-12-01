@@ -27,6 +27,7 @@ export interface UpcomingItem {
   one_x_two: { home: number; draw: number; away: number };
   favourite: { pick: "1" | "X" | "2"; probability: number };
   pick: { market: string; pick: string; label: string; probability: number };
+  decision?: { play: boolean; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string };
 }
 export interface Upcoming {
   days: number;
@@ -90,12 +91,30 @@ function PickCard({ it, now }: { it: UpcomingItem; now: number }) {
           <span className="line-clamp-2 text-[13px] font-medium leading-tight text-text">{it.away}</span>
         </div>
       </div>
-      <div className="mt-4 rounded-ctl border border-line bg-bg-elevated px-3 py-2.5 text-center">
-        <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-text-2">En olası seçim</div>
-        <div className="mi-neon-num num mt-0.5 text-[30px] font-bold leading-none text-gold">{pct(it.pick.probability)}</div>
-        <div className="mt-1 text-[13px] font-semibold text-text">{it.pick.label}</div>
-      </div>
-      <div className="mt-3"><ProbBar p={it.one_x_two} size="sm" /></div>
+      {it.decision ? (
+        <div className="mt-4 rounded-ctl border border-line bg-bg-elevated px-3 py-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-text-2">Banko</span>
+            <span className={cx("rounded px-2 py-0.5 text-[11.5px] font-bold", it.decision.play ? "bg-teal-soft text-teal" : "bg-surface-3 text-text-2")}>{it.decision.play ? "OYNA" : "ELE"}</span>
+          </div>
+          <div className={cx("mt-1 text-[17px] font-bold leading-tight", it.decision.banko === "ELE" ? "text-muted" : "mi-neon-num text-gold")}>{it.decision.banko}</div>
+          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
+            <dt className="text-text-2">Skor</dt><dd className="num text-right font-semibold text-text">{it.decision.score}</dd>
+            <dt className="text-text-2">KG</dt><dd className="text-right font-semibold text-text">{it.decision.btts}</dd>
+            <dt className="text-text-2">Toplam gol</dt><dd className="text-right font-semibold text-text">{it.decision.total}</dd>
+            <dt className="text-text-2">İY / 2Y</dt><dd className="text-right font-semibold text-text">{it.decision.first_half === "ELE" && it.decision.second_half === "ELE" ? "ELE" : `${it.decision.first_half} · ${it.decision.second_half}`}</dd>
+          </dl>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 rounded-ctl border border-line bg-bg-elevated px-3 py-2.5 text-center">
+            <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-text-2">En olası seçim</div>
+            <div className="mi-neon-num num mt-0.5 text-[30px] font-bold leading-none text-gold">{pct(it.pick.probability)}</div>
+            <div className="mt-1 text-[13px] font-semibold text-text">{it.pick.label}</div>
+          </div>
+          <div className="mt-3"><ProbBar p={it.one_x_two} size="sm" /></div>
+        </>
+      )}
       <div className="mt-3 flex items-center justify-between gap-2 text-[11.5px]">
         <Badge tone={REL[it.reliability].tone}>{REL[it.reliability].label}</Badge>
         <span className="num text-text-2">{countdown(it.kickoff_at, now)}</span>
@@ -114,7 +133,7 @@ export function UpcomingPicks() {
   const todayLeft = items.filter((i) => localDay(i.kickoff_local) === d?.today).length;
   const shown = mode === "soon"
     ? items.slice(0, 9)
-    : [...items].sort((a, b) => b.pick.probability * REL_W[b.reliability] - a.pick.probability * REL_W[a.reliability]).slice(0, 9);
+    : [...items].sort((a, b) => Number(!!b.decision?.play) - Number(!!a.decision?.play) || b.pick.probability * REL_W[b.reliability] - a.pick.probability * REL_W[a.reliability]).slice(0, 9);
   const basic = d && !d.markets.includes("total");
 
   return (

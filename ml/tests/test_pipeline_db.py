@@ -10,8 +10,9 @@ import pytest
 from sqlalchemy.orm import Session
 
 from conftest import NOW, future, load_league
+from mi_ml import pipeline
 from mi_ml.backtest import TrainConfig
-from mi_ml.pipeline import predict_scope, scope_key, settle, train_scope
+from mi_ml.pipeline import auto_promote, predict_scope, scope_key, settle, train_scope
 from mi_ml.predict import Thresholds
 from synthetic import league_matches
 
@@ -184,3 +185,35 @@ def test_predict_active_job_covers_champion_scopes(
     again = jobs.predict_active(engine, NOW)
     assert again[str(comp)]["written"] == 0  # değişmeyen maç yeniden yazılmaz
     assert jobs.settle_all(engine, NOW) == {"settled": 0}  # henüz biten maç yok
+
+
+def test_auto_promote_self_improvement(
+    session: Session, sql: Any, league: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kendini geliştirme: yeni sürüm sınavı geçerse şampiyon olur, denetim kaydına yazılır."""
+    comp = league["competition_id"]
+    first = _train(session, comp)
+    assert auto_promote(session, first, now=NOW)["reason"] == "zaten şampiyon"
+    second = _train(session, comp)
+    # Küçük sentetik ligde test örneklemi sınırın altında: terfi yok, neden yazılır.
+    assert "örneklem" in auto_promote(session, second, now=NOW)["reason"]
+    monkeypatch.setattr(pipeline, "AUTO_MIN_TEST_N", 10)
+    monkeypatch.setattr(pipeline, "AUTO_TOLERANCE", -1.0)  # "şampiyondan kötü" dalı
+    assert "kötü" in auto_promote(session, second, now=NOW)["reason"]
+    monkeypatch.setattr(pipeline, "AUTO_TOLERANCE", 0.005)
+    result = auto_promote(session, second, now=NOW)
+    session.commit()
+    assert result == {"promoted": True, "previous_champion": first.id}
+    statuses = dict(
+        sql.execute(
+            "SELECT id, status FROM ml_model_versions WHERE id IN (%s, %s)", (first.id, second.id)
+        ).fetchall()
+    )
+    assert statuses == {first.id: "retired", second.id: "champion"}
+    row = sql.execute(
+        "SELECT actor_type, target_id, details FROM audit_log"
+        " WHERE action = 'system.model_auto_promoted'"
+    ).fetchone()
+    assert row[0] == "system" and row[1] == str(second.id)
+    assert row[2]["previous_champion"] == first.id
+    assert sql.execute("SELECT audit_log_verify()").fetchone()[0] is None  # zincir sağlam

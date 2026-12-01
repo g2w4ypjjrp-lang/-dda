@@ -13,7 +13,8 @@ from mi_api.predictions.models import ModelVersion
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from mi_ml.pipeline import predict_scope, settle
+from mi_ml.backtest import TrainConfig
+from mi_ml.pipeline import auto_promote, predict_scope, settle, train_scope
 
 log = logging.getLogger(__name__)
 
@@ -48,3 +49,27 @@ def predict_active(engine: Any, now: datetime) -> dict[str, Any]:
 def settle_all(engine: Any, now: datetime) -> dict[str, int]:
     with Session(engine) as session, session.begin():
         return {"settled": settle(session, now=now)}
+
+
+def retrain_all(engine: Any, now: datetime, *, trials: int = 10) -> dict[str, Any]:
+    """Kendini geliştirme (haftalık): şampiyonu olan her kapsamı yeni sonuçlarla yeniden eğitir.
+
+    Yeni sürüm ``auto_promote`` sınavını geçerse şampiyon olur (denetim kaydıyla); geçemezse aday
+    olarak kalır ve nedeni özete yazılır. Bir kapsamın hatası diğerlerini durdurmaz."""
+    with Session(engine) as session:
+        scopes = session.scalars(
+            select(ModelVersion.scope).where(ModelVersion.status == "champion")
+        ).all()
+    summary: dict[str, Any] = {}
+    for scope in scopes:
+        ids = list(scope["competition_ids"])
+        key = ",".join(map(str, ids))
+        try:
+            with Session(engine) as session, session.begin():
+                version = train_scope(session, ids, TrainConfig(n_trials=trials))
+                result = auto_promote(session, version, now=now)
+                summary[key] = {"version_id": version.id, **result}
+        except Exception as exc:
+            log.exception("Yeniden eğitim başarısız: %s", ids)
+            summary[key] = {"error": type(exc).__name__, "detail": str(exc)[:200]}
+    return summary

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
@@ -20,7 +21,7 @@ import numpy as np
 from mi_api.football.models import Fixture
 from mi_api.football.quality import freshness
 from mi_api.predictions.models import ModelVersion, Prediction, PredictionOutcome, TuningTrial
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, text, update
 from sqlalchemy.orm import Session
 
 from mi_ml import halftime
@@ -105,6 +106,71 @@ def train_scope(session: Session, competition_ids: Sequence[int], cfg: TrainConf
     test_from = datetime.fromisoformat(result.periods["test"]["from"])
     first_half = halftime.evaluate(played, test_from, xi=cfg.xi, window_days=cfg.window_days)
     return register(session, result, competition_ids, score_model, first_half)
+
+
+AUTO_MIN_TEST_N = 100
+AUTO_TOLERANCE = 0.005  # yeni sürümün log loss'u eskiden en fazla bu kadar kötü olabilir
+UNIFORM_LOG_LOSS = math.log(3)
+
+
+def auto_promote(session: Session, version: ModelVersion, *, now: datetime) -> dict[str, Any]:
+    """Kendini geliştirme: yeni eğitilen sürüm sınavı geçerse şampiyon olur.
+
+    Sınav (hepsi zaman sıralı, hiç görülmemiş test döneminde):
+    - en az ``AUTO_MIN_TEST_N`` test maçı,
+    - tekdüze tahminden (log 3) daha iyi log loss,
+    - mevcut şampiyondan kötü değil (``AUTO_TOLERANCE`` payıyla; yeni sürüm daha güncel veriyle
+      eğitildiği için eşitlikte yenisi seçilir).
+    Değişiklik denetim kaydına (hash zinciri) ``system.model_auto_promoted`` olarak yazılır.
+    """
+    if version.status == "champion":
+        return {"promoted": False, "reason": "zaten şampiyon"}
+    test = (version.metrics or {}).get("test", {}).get("ensemble", {})
+    n, ll = test.get("n") or 0, test.get("log_loss")
+    if n < AUTO_MIN_TEST_N:
+        return {"promoted": False, "reason": f"test örneklemi az ({n} < {AUTO_MIN_TEST_N})"}
+    if ll is None or ll >= UNIFORM_LOG_LOSS:
+        return {"promoted": False, "reason": "tekdüze tahminden iyi değil"}
+    champ = session.scalar(
+        select(ModelVersion).where(
+            ModelVersion.scope_key == version.scope_key, ModelVersion.status == "champion"
+        )
+    )
+    old_ll = ((champ.metrics or {}).get("test", {}).get("ensemble", {}) if champ else {}).get(
+        "log_loss"
+    )
+    if old_ll is not None and ll > old_ll + AUTO_TOLERANCE:
+        return {"promoted": False, "reason": f"şampiyondan kötü ({ll:.4f} > {old_ll:.4f})"}
+    session.execute(
+        update(ModelVersion)
+        .where(ModelVersion.scope_key == version.scope_key, ModelVersion.status == "champion")
+        .values(status="retired")
+    )
+    session.flush()
+    version.status = "champion"
+    version.promoted_at = now
+    session.flush()
+    session.execute(
+        text(
+            "INSERT INTO audit_log (actor_type, actor_id, action, target_type, target_id, details,"
+            " prev_hash, hash) VALUES ('system', 'mi-ml', 'system.model_auto_promoted',"
+            " 'model_version', :target, CAST(:details AS jsonb), '\\x'::bytea, '\\x'::bytea)"
+        ),
+        {
+            "target": str(version.id),
+            "details": json.dumps(
+                {
+                    "scope_key": version.scope_key,
+                    "previous_champion": champ.id if champ else None,
+                    "test_log_loss": ll,
+                    "previous_test_log_loss": old_ll,
+                    "test_n": n,
+                },
+                sort_keys=True,
+            ),
+        },
+    )
+    return {"promoted": True, "previous_champion": champ.id if champ else None}
 
 
 def predict_scope(

@@ -192,6 +192,7 @@ try {
 if (Test-Path $MlPy) {
     Push-Location (Join-Path $Proje 'ml')
     try { & $UvExe sync --locked --no-dev --python 3.12 | Out-Host } finally { Pop-Location }
+    Egitim-Gorevi-Kur   # haftalık kendini geliştirme (yeniden eğitim)
 }
 & $UvExe cache clean | Out-Null   # disk tasarrufu
 

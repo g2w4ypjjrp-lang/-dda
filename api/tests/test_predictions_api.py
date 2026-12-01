@@ -116,6 +116,8 @@ async def test_fixture_prediction_latest(app: Any, seeded: dict[str, int]) -> No
         assert body["probabilities"]["1x2"]["home"] == 0.5
         assert body["reliability"] == {"level": "medium", "label": "Orta"}
         assert "garantisi değildir" in body["disclaimer"]
+        # Karar kartı (A–Z protokolü) ücretli piyasa hakkıyla açılır; anonimde kilitli.
+        assert body["decision"]["locked"] is True and body["decision"]["required_plan"]
         abst = (await c.get(f"/v1/predictions/fixtures/{seeded['f1']}")).json()
         assert abst["status"] == "abstained" and abst["probabilities"] is None
         assert abst["abstain_reasons"][0]["code"] == "insufficient_history"
@@ -147,6 +149,9 @@ async def test_performance_only_from_settled(
         and perf["settled_abstained"] == 1
     )
     assert perf["brier"] == pytest.approx(0.38) and perf["accuracy"] == 1.0
+    # Karar isabeti yalnızca sonuçlanmış yayımlanmış kayıttan; skor dağılımı yoksa karar yok (ELE).
+    assert perf["decisions"]["settled"] == 1 and perf["decisions"]["played"] == 0
+    assert perf["decisions"]["stats"]["banko"] == {"made": 0, "hit": 0}
     assert perf["reliability"][0]["count"] == 1
 
 

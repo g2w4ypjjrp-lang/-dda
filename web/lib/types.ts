@@ -85,7 +85,21 @@ export type FirstHalf =
 
 export interface Lock { key: string; label: string; required_plan: "PRO" | "ELITE" }
 
+export interface DecisionLine { value: string; reason?: string | null; market?: string; pick?: string; home?: number; away?: number }
+export type DecisionKey = "banko" | "score" | "btts" | "first_half" | "second_half" | "total";
+export interface Decision {
+  version: number;
+  play: boolean;
+  decisions: Record<DecisionKey, DecisionLine>;
+  play_reasons: string[];
+  coverage: { key: string; title: string; status: "var" | "kısmi" | "yok"; note: string }[];
+  contradictions: string[];
+  results?: Record<DecisionKey, boolean | null>;
+}
+export interface DecisionLocked { locked: true; label: string; required_plan: string | null }
+
 export interface Prediction {
+  decision?: Decision | DecisionLocked;
   id: number;
   fixture_id: number;
   created_at: string;
@@ -118,6 +132,7 @@ export interface Performance {
   uniform_log_loss?: number;
   reliability?: { bin_low: number; bin_high: number; mean_confidence: number; observed_rate: number; count: number }[];
   first_half?: { settled: number; brier: number; log_loss: number } | null;
+  decisions?: { version: number; settled: number; played: number; stats: Record<DecisionKey, { made: number; hit: number }> };
 }
 
 export interface Me {

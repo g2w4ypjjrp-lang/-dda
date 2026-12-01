@@ -35,6 +35,8 @@ from mi_api.context import (
 )
 from mi_api.errors import ApiError
 from mi_api.football.api import TR, tr_day_bounds
+from mi_api.football.models import Fixture
+from mi_api.predictions import decision as protocol
 from mi_api.predictions.models import ModelVersion, Prediction, PredictionOutcome, TuningTrial
 
 DISCLAIMER = (
@@ -63,10 +65,40 @@ def _version_brief(v: ModelVersion) -> dict[str, Any]:
     }
 
 
+def decision_for(p: Prediction, v: ModelVersion, referee: str | None = None) -> dict[str, Any]:
+    """A–Z protokolü kararları (ham, maçtan önce yazılmış tahmin kaydından)."""
+    return protocol.decide(
+        status=p.status,
+        probabilities=p.probabilities,
+        reliability=p.reliability,
+        features=p.features,
+        data_quality=p.data_quality,
+        model_agreement=p.model_agreement,
+        abstain_reasons=p.abstain_reasons,
+        components=v.components,
+        referee=referee,
+        fixture_id=p.fixture_id,
+    )
+
+
 def prediction_view(
-    p: Prediction, v: ModelVersion, outcome: PredictionOutcome | None
+    p: Prediction,
+    v: ModelVersion,
+    outcome: PredictionOutcome | None,
+    referee: str | None = None,
 ) -> dict[str, Any]:
+    decision = decision_for(p, v, referee)
+    if outcome is not None:
+        ht = (
+            (outcome.ht_home, outcome.ht_away)
+            if outcome.ht_home is not None and outcome.ht_away is not None
+            else None
+        )
+        decision["results"] = protocol.evaluate(
+            decision, (outcome.home_goals, outcome.away_goals), ht
+        )
     return {
+        "decision": decision,
         "id": p.id,
         "fixture_id": p.fixture_id,
         "created_at": p.created_at.isoformat(),
@@ -116,14 +148,15 @@ def _latest_per_fixture() -> Any:
 async def _views(db: AsyncSession, ids_stmt: Any) -> list[dict[str, Any]]:
     rows = (
         await db.execute(
-            select(Prediction, ModelVersion, PredictionOutcome)
+            select(Prediction, ModelVersion, PredictionOutcome, Fixture.referee)
             .join(ModelVersion, ModelVersion.id == Prediction.model_version_id)
+            .join(Fixture, Fixture.id == Prediction.fixture_id)
             .outerjoin(PredictionOutcome, PredictionOutcome.prediction_id == Prediction.id)
             .where(Prediction.id.in_(ids_stmt))
             .order_by(Prediction.kickoff_at, Prediction.fixture_id)
         )
     ).all()
-    return [prediction_view(p, v, o) for p, v, o in rows]
+    return [prediction_view(p, v, o, ref) for p, v, o, ref in rows]
 
 
 def _calibration(rows: list[tuple[list[float], int]], bins: int = 10) -> list[dict[str, Any]]:
@@ -164,6 +197,13 @@ def redact(view: dict[str, Any], access: Access) -> dict[str, Any]:
                 }
             )
         view["probabilities"] = probs
+    if not access.allows("predictions.markets"):
+        # Kararlar skor dağılımından (tüm piyasalardan) çıkar: aynı hak.
+        view["decision"] = {
+            "locked": True,
+            "label": "Karar kartı (banko, skor, KG, yarılar, toplam gol)",
+            "required_plan": required_plan("predictions.markets"),
+        }
     if not access.allows("predictions.uncertainty"):
         if view.get("uncertainty"):
             locked.append(
@@ -187,6 +227,40 @@ def redact(view: dict[str, Any], access: Access) -> dict[str, Any]:
         view["model"] = {**view["model"], "components": {}}
     view["access"] = {"plan": access.plan, "locked": locked}
     return view
+
+
+DECISION_KEYS = ("banko", "score", "btts", "first_half", "second_half", "total")
+
+
+async def _decision_record(db: AsyncSession, since: Any) -> dict[str, Any]:
+    """Karar kartının geçmiş isabeti: yalnızca maçtan önce yazılmış ve sonuçlanmış kayıtlar.
+
+    Kararlar kayıttan aynı kodla yeniden üretilir (``decision.VERSION``); ELE denen satır
+    sayılmaz. Sayılar gerçektir, örnek veri yoktur."""
+    rows = (
+        await db.execute(
+            select(Prediction, ModelVersion, PredictionOutcome)
+            .join(ModelVersion, ModelVersion.id == Prediction.model_version_id)
+            .join(PredictionOutcome, PredictionOutcome.prediction_id == Prediction.id)
+            .where(PredictionOutcome.settled_at >= since, Prediction.status == "published")
+        )
+    ).all()
+    stats = {k: {"made": 0, "hit": 0} for k in DECISION_KEYS}
+    played = 0
+    for p, v, o in rows:
+        d = decision_for(p, v)
+        played += bool(d["play"])
+        ht = (o.ht_home, o.ht_away) if o.ht_home is not None and o.ht_away is not None else None
+        for k, ok in protocol.evaluate(d, (o.home_goals, o.away_goals), ht).items():
+            if ok is not None:
+                stats[k]["made"] += 1
+                stats[k]["hit"] += int(ok)
+    return {
+        "version": protocol.VERSION,
+        "settled": len(rows),
+        "played": played,
+        "stats": stats,
+    }
 
 
 def create_predictions_router() -> APIRouter:
@@ -233,8 +307,10 @@ def create_predictions_router() -> APIRouter:
         ).all()
         published = [(p, o) for s, p, o in rows if s == "published" and p]
         abstained = sum(1 for s, _, _ in rows if s == "abstained")
+        decisions = await _decision_record(db, since)
         if not published:
             return {
+                "decisions": decisions,
                 "data_status": "no_settled_predictions",
                 "detail": "Henüz sonuçlanmış tahmin yok; performans metriği gösterilmez.",
                 "settled_published": 0,
@@ -257,6 +333,7 @@ def create_predictions_router() -> APIRouter:
         )
         return {
             "data_status": "ok",
+            "decisions": decisions,
             "first_half": first_half,
             "window_days": days,
             "settled_published": n,
