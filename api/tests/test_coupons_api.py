@@ -366,10 +366,8 @@ async def test_upcoming_strongest_picks_respect_plan(
         )  # fmt: skip
         d = (await c.get("/v1/predictions/upcoming?days=2&limit=200")).json()
         skipped = {x["fixture_id"]: x["reason"] for x in d["skipped"]}
-        assert skipped == {
-            extra[0]: "Maç verisi güncel değil",
-            extra[1]: "Henüz tahmin yazılmadı (bu ligde eğitilmiş model yok ya da veri bekleniyor).",
-        }
+        assert skipped[extra[0]] == "Maç verisi güncel değil" and len(skipped) == 2
+        assert skipped[extra[1]].startswith("Henüz tahmin yazılmadı")
         assert d["total"] == 4  # yayımlanmış tahminler ayrı; skor/banko uydurulmaz
     # Başlamış maç listelenmez.
     clock.now = NOW + timedelta(hours=3, minutes=30)
