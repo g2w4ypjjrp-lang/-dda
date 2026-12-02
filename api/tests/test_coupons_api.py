@@ -329,6 +329,7 @@ async def test_upcoming_strongest_picks_respect_plan(
             # Anonim: skor + maç sonucu bankosu açık; KG, gol çizgileri, yarılar kilitli.
             assert set(item["decision"]) == {
                 "play", "verdict", "risk", "candidate", "banko", "result", "score", "best_bet", "extras",
+                "btts",
             }  # fmt: skip
             assert "-" in item["decision"]["score"]
             assert item["decision"]["best_bet"] == "ELE" or item["decision"]["best_bet"].startswith(

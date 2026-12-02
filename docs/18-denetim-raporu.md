@@ -487,3 +487,37 @@ Matematik olarak ikisi de doğru, ama birlikte okununca çelişkili görünüyor
 - "Hareketi azalt" ayarı açık olan cihazlarda animasyonlar durur.
 
 **Testler:** E2E 17/17 + oturum dayanıklılığı testi.
+
+
+## 18. KG listesi; "günde yalnızca 3–4 maç" sorunu (kullanıcı isteği)
+
+**KG listesi:**
+- Ana sayfaya **"KG Var"** filtresi eklendi.
+- Kartta "KG Var" rozeti görünür; açılan panelde "Karşılıklı gol: KG VAR/YOK" yazar.
+- KG kararı artık paketsiz kullanıcıya da açık.
+- Dürüst not: KG Var tahminleri geçmiş testte ~10 maçta 6 tuttu (162/274); banko değildir.
+
+**Neden az maç?** Veri kaynağı football-data.org ücretsiz paketi. Yalnızca 12 büyük lig ve kupayı kapsıyor; Süper Lig yok.
+
+**Çözüm (M-G1, kullanıcı kararı gerekiyor):** API-Football uyarlayıcısı kodda zaten var ve test edildi (`football/providers/api_football.py`). Bu sağlayıcı yaklaşık 1.100 lig kapsar. Plan ve fiyatlar (Aralık 2026 araması):
+
+| Plan | Günlük istek | Aylık fiyat |
+|---|---|---|
+| Free | 100 | ücretsiz |
+| Pro | 7.500 | ~$19 |
+| Ultra | 75.000 | ~$29 |
+| Mega | 150.000 | ~$39 |
+
+**Geçiş için gerekenler:**
+1. Kullanıcı anahtarı kendisi `futbol.env` dosyasına yazar.
+2. Takip edilecek lig listesi seçilir (~30–60 lig). Tüm ligler değil: 6 GB bellekli sunucuda lig başına model eğitimi gerekiyor.
+3. `tahmin-hazirla` çalıştırılır.
+
+**Kendini güncelleme zaten otomatik:**
+- Maç verisi: bugün 10 dakikada bir, yarın saatte bir, 2–7 gün sonrası 6 saatte bir.
+- Tahminler: 30 dakikada bir.
+- Sonuç ve inceleme: 30 dakikada bir.
+- Takım hafızası: 6 saatte bir.
+- Model eğitimi ve sınav: haftalık.
+
+**Testler:** API 226/226, E2E 17/17.

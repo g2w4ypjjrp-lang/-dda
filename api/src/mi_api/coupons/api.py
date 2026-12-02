@@ -495,9 +495,11 @@ def _check_plan(access: Any, body: SaveBody) -> None:
 BASIC_CODES = frozenset({"1x2", "double_chance"})
 MARKET_PLAN_CODES = BASIC_CODES | {"total", "btts"}
 FAVOURITE = {"home": "1", "draw": "X", "away": "2"}
-# Paketsiz kullanıcıya da açık karar özeti: skor, maç sonucu, banko/aday (yalnız MS), karar.
+# Paketsiz kullanıcıya da açık karar özeti: skor, maç sonucu, banko/aday (yalnız MS), KG kararı
+# (kullanıcı: "KG maç listesi"), yarı seçimleri, karar.
 FREE_DECISION_KEYS = (
     "play", "verdict", "risk", "candidate", "banko", "result", "score", "best_bet", "extras",
+    "btts",
 )  # fmt: skip
 
 

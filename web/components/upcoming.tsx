@@ -98,6 +98,7 @@ interface Row {
   away_logo: string | null;
   score: [string, string] | null;
   extras: Extra[];
+  btts: "VAR" | "YOK" | null;
   kind: Kind;
   pick: string;
   note?: string;
@@ -114,7 +115,7 @@ function toRow(it: UpcomingItem): Row {
   return {
     fixture_id: it.fixture_id, kickoff_at: it.kickoff_at, day: localDay(it.kickoff_local),
     league: it.competition.name, home: it.home, away: it.away, home_logo: it.home_logo, away_logo: it.away_logo,
-    score: sc, extras: d?.extras ?? [], kind, pick,
+    score: sc, extras: d?.extras ?? [], btts: d?.btts === "KG VAR" ? "VAR" : d?.btts === "KG YOK" ? "YOK" : null, kind, pick,
   };
 }
 
@@ -122,7 +123,7 @@ function skipRow(it: SkippedItem): Row {
   return {
     fixture_id: it.fixture_id, kickoff_at: it.kickoff_at, day: localDay(it.kickoff_local),
     league: it.competition.name, home: it.home, away: it.away, home_logo: null, away_logo: null,
-    score: null, extras: [], kind: "yok", pick: "Tahmin yok", note: it.reason,
+    score: null, extras: [], btts: null, kind: "yok", pick: "Tahmin yok", note: it.reason,
   };
 }
 
@@ -214,6 +215,9 @@ function MatchCard({ r, now }: { r: Row; now: number }) {
               <span className="truncate">{r.pick}</span>
             </span>
           </div>
+          {r.btts && (
+            <div className="mt-3 text-[13px] text-text-2">Karşılıklı gol: <strong className="text-text">KG {r.btts}</strong></div>
+          )}
           {r.extras.length > 0 && (
             <div className="mt-4 text-left">
               <div className="mb-1.5 text-[11.5px] font-medium uppercase tracking-[0.12em] text-text-2">Yarı seçimleri</div>
@@ -245,6 +249,7 @@ function MatchCard({ r, now }: { r: Row; now: number }) {
         ) : (
           <span className="text-text-2">{r.score ? "Skor ve tercih" : ""}</span>
         )}
+        {r.btts === "VAR" && <span className="rounded-xl bg-cobalt-soft px-2.5 py-1 font-semibold text-cobalt">KG Var</span>}
         <span className="num text-text-2">{countdown(r.kickoff_at, now)}</span>
       </div>
     </article>
@@ -256,6 +261,7 @@ const FILTERS = [
   { key: "today", label: "Bugün" },
   { key: "tomorrow", label: "Yarın" },
   { key: "banko", label: "Sadece banko" },
+  { key: "kg", label: "KG Var" },
 ] as const;
 type Filter = (typeof FILTERS)[number]["key"];
 
@@ -270,7 +276,7 @@ export function MatchBoard() {
   const today = trToday();
   const tomorrow = trToday(1);
   const rows = all.filter((r) =>
-    filter === "today" ? r.day === today : filter === "tomorrow" ? r.day === tomorrow : filter === "banko" ? r.kind === "banko" : true,
+    filter === "today" ? r.day === today : filter === "tomorrow" ? r.day === tomorrow : filter === "banko" ? r.kind === "banko" : filter === "kg" ? r.btts === "VAR" : true,
   );
   const bankos = all.filter((r) => r.kind === "banko").length;
   const days = [...new Set(rows.map((r) => r.day))];
@@ -303,16 +309,23 @@ export function MatchBoard() {
         </div>
       </div>
 
+      {filter === "kg" && (
+        <p className="mb-3 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px] text-text-2">
+          KG Var tahminleri geçmiş testte yaklaşık <strong className="text-text">10 maçta 6</strong> tuttu (banko değildir).
+        </p>
+      )}
       {q.isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-36" />)}</div>
       ) : q.isError ? (
         <Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
       ) : rows.length === 0 ? (
         <Card>
-          <Empty title={filter === "banko" ? "Şu an banko maç yok" : "Bu aralıkta maç yok"}>
+          <Empty title={filter === "banko" ? "Şu an banko maç yok" : filter === "kg" ? "Şu an KG Var maçı yok" : "Bu aralıkta maç yok"}>
             {filter === "banko"
               ? "Banko yalnızca maç sonucunda güçlü bir favori varsa verilir. Diğer maçlarda skor ve en güçlü tercih yazılır."
-              : "Takip edilen liglerde bu aralıkta maç bulunmuyor ya da veri henüz gelmedi."}
+              : filter === "kg"
+                ? "KG Var yalnızca iki takımın da gol atma eğilimi belirginse yazılır."
+                : "Takip edilen liglerde bu aralıkta maç bulunmuyor ya da veri henüz gelmedi."}
           </Empty>
         </Card>
       ) : (
