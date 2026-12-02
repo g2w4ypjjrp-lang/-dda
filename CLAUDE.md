@@ -119,5 +119,7 @@ Karar sürümü 5: skor kartın MS / 2.5 / KG kararlarıyla UYUMLU en olası sko
 İY skoru İY kararına uyar ve maç skorunu geçmez. Gerçek veride isabet düşmedi (124 → 130 / 1.151).
 Yarı seçimleri (`decision.half_extras` → `extras`, kartta "Yarı seçimleri"): İY KG Var, 2Y KG Var, İY/MS, İY sonucu; adil oran +
 yüzdesiz sıklık. 2Y sonucu bilerek yok (gerçek veride aşırı emin). "Yüksek oran + kesin" vaat edilmez.
+KG filtresi ("KG Var", KG kararı herkese açık). Az maç = football-data.org ücretsiz (12 yarışma); API-Football uyarlayıcısı
+hazır (~1.100 lig) — geçiş M-G1 kullanıcı kararı + anahtar + lig beyaz listesi (tüm ligler değil: lig başına eğitim, 6 GB).
 
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.
