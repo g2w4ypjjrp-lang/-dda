@@ -221,6 +221,10 @@ if (Test-Path $MlPy) {
 Ortam-Yukle
 Mi-Admin migrate | Out-Host
 if ($LASTEXITCODE -ne 0) { Dur 'Veritabanı geçişleri başarısız' }
+# Veritabanı koddaki son sürümde mi? (2026-12-02: eski kodla kurulum "tamam" dedi, veritabanı 0014'te kaldı.)
+$rev = & $PyExe -c "import os; from mi_api.migrate import current_revision as c, head_revision as h; r = c(os.environ['MI_DATABASE_URL']); print('ok' if r == h() else str(r) + ' / ' + str(h()))"
+if ($rev -ne 'ok') { Dur "Veritabanı son sürümde değil (veritabanı / kod: $rev). Kurulumu yeniden çalıştırın; tekrarlarsa çıktıyı gönderin." }
+Yaz 'Veritabanı son sürümde'
 
 # --- 8. Web paketi ---------------------------------------------------------------------------
 if (Test-Path (Join-Path $webPaket 'server.js')) {
