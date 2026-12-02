@@ -193,3 +193,33 @@ def test_v4_banko_only_from_match_result() -> None:
     strong = _decide(markets(2.6, 0.5))
     assert strong["risk"] == "DÜŞÜK" and strong["decisions"]["best_bet"]["value"] == "Maç sonucu: 1"
     assert _decide(markets(1.3, 1.25))["risk"] == "YÜKSEK"
+
+
+def test_score_consistent_with_result_and_goals() -> None:
+    """Kullanıcı: "MS 1 diyor, skor 1-1 diyor; mantıksız". Tek başına en olası skor 1-1 olsa da
+    gösterilen skor kartın MS / 2.5 / KG kararlarıyla uyumlu olur (gerçek veride isabet düşmedi:
+    1.151 maçta 124 → 130)."""
+    probs = markets(1.7, 1.1)
+    m = protocol._matrix(probs)
+    assert m is not None
+    plain = max(((x, y) for x in range(11) for y in range(11)), key=lambda c: m[c[0]][c[1]])
+    assert plain == (1, 1)  # tek başına en olası skor beraberlik
+    d = _decide(probs)
+    dec = d["decisions"]
+    assert dec["result"]["value"] == "MS 1"
+    h, a = dec["score"]["home"], dec["score"]["away"]
+    assert h > a  # MS 1 ile uyumlu
+    if dec["total"]["value"] == "2.5 ÜST":
+        assert h + a > 2
+    if dec["btts"]["value"] == "KG VAR":
+        assert h > 0 and a > 0
+    # Her durumda: skor, MS kararıyla çelişmez (rastgele birkaç maç tipi).
+    for lam, mu in ((2.6, 0.5), (0.7, 2.0), (1.3, 1.25), (2.4, 2.0), (1.5, 1.1)):
+        full = {**markets(lam, mu), "first_half": first_half(lam, mu)}
+        x = _decide(full)["decisions"]
+        sh, sa = x["score"]["home"], x["score"]["away"]
+        r = x["result"]["value"]
+        assert r == protocol.ELE or {"MS 1": sh > sa, "MS X": sh == sa, "MS 2": sh < sa}[r]
+        if x["first_half_score"]["value"] != protocol.ELE:
+            fx, fy = x["first_half_score"]["home"], x["first_half_score"]["away"]
+            assert fx <= sh and fy <= sa  # ilk yarı golü maç golünü geçmez

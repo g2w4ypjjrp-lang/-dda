@@ -389,3 +389,35 @@ Testler:
 - **Telefon görünümü:** başlık küçük, açıklama gizli, takım adları armanın altında iki satıra kadar.
 
 **Testler:** API 224/224; E2E 17/17 (temiz demo veritabanı, gönderilen Windows derlemesi).
+
+
+## 14. Skor ile karar çelişkisi giderildi — karar sürümü 5 (kullanıcı: "1-1 diyor, MS 1 diyor; mantıksız")
+
+**Örnek:** Chelsea – Crystal Palace.
+- Karar kartı **MS 1** diyordu.
+- Skor **1-1**'di.
+- Toplam gol **2.5 ÜST**'tü, ama 1-1'de toplam 2 gol var.
+
+**Neden?** İki hesap farklı soruya cevap veriyordu.
+- *Maç sonucu*, ev sahibinin kazandığı bütün skorların (1-0, 2-0, 2-1…) toplam olasılığına bakıyor.
+- *Skor* ise tek tek skorların en olasısını seçiyor. Beraberlik olasılığı az sayıda skorda (1-1, 0-0) toplandığı için tek başına en olası skor çoğu zaman 1-1 çıkıyor.
+
+Matematik olarak ikisi de doğru, ama birlikte okununca çelişkili görünüyor.
+
+**Düzeltme:** Skor artık kartın kararlarıyla **uyumlu** en olası skor.
+- MS 1 ise ev sahibinin kazandığı skorlar arasından seçilir.
+- 2.5 ÜST ise 3+ gollü skorlar arasından seçilir.
+- KG VAR ise iki tarafın da gol attığı skorlar arasından seçilir.
+- Bu koşullar birlikte sağlanamazsa en düşük öncelikli koşul bırakılır: önce KG, sonra 2.5.
+- İlk yarı skoru da İY kararına uyar ve maç skorunu geçemez.
+
+**Gerçek veriyle ölçüm** (7 lig, 1.151 maç, aynı kayıtlar):
+
+| | Doğru skor | İlk yarı skoru |
+|---|---|---|
+| Eski | 124 (%10,8) | 262 (%28,9) |
+| Yeni | **130 (%11,3)** | **265 (%29,2)** |
+
+İsabet düşmedi.
+
+**Test:** `test_score_consistent_with_result_and_goals`. API 225/225, ML 51/51.

@@ -20,7 +20,8 @@ from typing import Any
 
 from mi_api.coupons.engine import Candidate, strongest_pick
 
-VERSION = 4  # 2: BANKO/ADAY/ELE + gerekçe; 3: MS, skor adayları, İY skoru, en güçlü bahis,
+VERSION = 5  # 5: skor kartın MS / 2.5 / KG kararlarıyla uyumlu (MS 1 + 1-1 çelişkisi giderildi);
+#            2: BANKO/ADAY/ELE + gerekçe; 3: MS, skor adayları, İY skoru, en güçlü bahis,
 #            risk, senaryo simülasyonları, model çatışma denetimi; 4: banko ve en güçlü bahis
 #            yalnızca MS / 2.5 Alt-Üst / KG (1.5 Üst, 3.5 Alt, çifte şans yok), tek skor (alternatif
 #            yok), eşikler 7 ligin görülmemiş maçlarında ölçüldü (docs/18-denetim-raporu.md)
@@ -103,6 +104,47 @@ def _half_call(m: list[list[float]], prefix: str) -> tuple[str, str | None]:
     if res[best] >= HALF_RESULT_MIN_P:
         return f"{prefix} {best}", None
     return ELE, "Bu yarının sonucunda belirgin bir taraf yok"
+
+
+ScorePred = Any  # Callable[[int, int], bool] | None
+
+
+def _result_pred(value: str) -> ScorePred:
+    """ "MS 1" / "MS X" / "MS 2" → skor koşulu; ELE → koşul yok."""
+    return {
+        "MS 1": lambda h, a: h > a,
+        "MS X": lambda h, a: h == a,
+        "MS 2": lambda h, a: h < a,
+    }.get(value)
+
+
+def _goals_pred(value: str) -> ScorePred:
+    if value == "2.5 ÜST":
+        return lambda h, a: h + a > 2.5
+    if value == "2.5 ALT":
+        return lambda h, a: h + a < 2.5
+    return None
+
+
+def _btts_pred(value: str) -> ScorePred:
+    if value == "KG VAR":
+        return lambda h, a: h > 0 and a > 0
+    if value == "KG YOK":
+        return lambda h, a: h == 0 or a == 0
+    return None
+
+
+def _consistent_score(m: list[list[float]], preds: list[ScorePred]) -> tuple[int, int]:
+    """Verilen kararların hepsine uyan en olası skor; yoksa sondaki koşul bırakılarak tekrar."""
+    cells = [(x, y) for x in range(len(m)) for y in range(len(m[x]))]
+    active = [p for p in preds if p is not None]
+    while True:
+        ok = [c for c in cells if all(p(*c) for p in active)]
+        if ok and sum(m[x][y] for x, y in ok) > 0:
+            return max(ok, key=lambda c: m[c[0]][c[1]])
+        if not active:
+            return max(cells, key=lambda c: m[c[0]][c[1]])
+        active.pop()
 
 
 # --- Kapsam (A–N) ve çapraz kontrol --------------------------------------------------------------
@@ -428,14 +470,6 @@ def decide(
         banko = line(pick.market.label)
         banko["market"], banko["pick"] = pick.market.code, pick.market.pick
 
-    # 2) DİREKT SKOR: ortak dağılımın en olası skoru (tek skor; alternatif verilmez).
-    i, j = max(
-        ((i, j) for i in range(len(m)) for j in range(len(m[i]))),
-        key=lambda c: m[c[0]][c[1]],
-    )
-    score = line(f"{i}-{j}")
-    score["home"], score["away"] = i, j
-
     # MAÇ SONUCU (1/X/2) ve EN GÜÇLÜ BAHİS (banko olmasa da).
     res = _result(m)
     fav_letter = max(res, key=lambda k: res[k])
@@ -477,6 +511,21 @@ def decide(
     else:
         total = line(ELE, "2.5 gol çizgisinde net eğilim yok.")
 
+    # 2) DİREKT SKOR: kartın diğer kararlarıyla UYUMLU en olası skor (tek skor; alternatif yok).
+    #    Kullanıcı: "MS 1 diyor, skor 1-1 diyor; mantıksız". Tek başına en olası skor çoğu zaman
+    #    1-1'dir (beraberlik olasılığı az hücrede toplanır); skor artık MS, 2.5 ve KG kararının
+    #    içinden seçilir. Kısıtlar birlikte sağlanamazsa en düşük öncelikli olan bırakılır.
+    i, j = _consistent_score(
+        m,
+        [
+            _result_pred(result["value"]),
+            _goals_pred(total["value"]),
+            _btts_pred(btts["value"]),
+        ],
+    )
+    score = line(f"{i}-{j}")
+    score["home"], score["away"] = i, j
+
     # 4–5) İLK YARI / İKİNCİ YARI: yalnızca ilk yarı modeli testten geçtiyse.
     sims: list[dict[str, str]] = []
     if has_half:
@@ -485,9 +534,13 @@ def decide(
         v1, r1 = _half_call(htm, "İY")
         v2, r2 = _half_call(_thin(m, 1 - rh, 1 - ra), "2Y")
         first_half, second_half = line(v1, r1), line(v2, r2)
-        x, y = max(
-            ((x, y) for x in range(len(htm)) for y in range(len(htm[x]))),
-            key=lambda c: htm[c[0]][c[1]],
+        # İY skoru da İY kararıyla ve maç skoruyla uyumlu (ilk yarı golü maç golünü geçemez).
+        x, y = _consistent_score(
+            htm,
+            [
+                _result_pred(v1.replace("İY", "MS", 1) if v1 != ELE else ELE),
+                lambda x, y: x <= i and y <= j,
+            ],
         )
         first_half_score = line(f"İY {x}-{y}")
         first_half_score["home"], first_half_score["away"] = x, y
