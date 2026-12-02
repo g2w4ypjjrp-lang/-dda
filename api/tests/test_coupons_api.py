@@ -328,7 +328,7 @@ async def test_upcoming_strongest_picks_respect_plan(
         for item in d["items"]:
             # Anonim: skor + maç sonucu bankosu açık; KG, gol çizgileri, yarılar kilitli.
             assert set(item["decision"]) == {
-                "play", "verdict", "risk", "candidate", "banko", "result", "score", "best_bet",
+                "play", "verdict", "risk", "candidate", "banko", "result", "score", "best_bet", "extras",
             }  # fmt: skip
             assert "-" in item["decision"]["score"]
             assert item["decision"]["best_bet"] == "ELE" or item["decision"]["best_bet"].startswith(
@@ -346,7 +346,7 @@ async def test_upcoming_strongest_picks_respect_plan(
         dec = d["items"][0]["decision"]
         assert set(dec) == {
             "play", "verdict", "candidate", "risk", "banko", "result", "score",
-            "first_half_score", "btts", "first_half", "second_half", "total", "best_bet",
+            "first_half_score", "btts", "first_half", "second_half", "total", "best_bet", "extras",
         }  # fmt: skip
         assert dec["verdict"] in ("BANKO", "ADAY", "ELE")
         assert "-" in dec["score"] and "%" not in str(dec)

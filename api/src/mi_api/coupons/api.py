@@ -497,15 +497,8 @@ MARKET_PLAN_CODES = BASIC_CODES | {"total", "btts"}
 FAVOURITE = {"home": "1", "draw": "X", "away": "2"}
 # Paketsiz kullanıcıya da açık karar özeti: skor, maç sonucu, banko/aday (yalnız MS), karar.
 FREE_DECISION_KEYS = (
-    "play",
-    "verdict",
-    "risk",
-    "candidate",
-    "banko",
-    "result",
-    "score",
-    "best_bet",
-)
+    "play", "verdict", "risk", "candidate", "banko", "result", "score", "best_bet", "extras",
+)  # fmt: skip
 
 
 def _upcoming_item(c: Candidate, codes: frozenset[str]) -> dict[str, Any] | None:
@@ -580,6 +573,7 @@ def create_coupons_router() -> APIRouter:
                         "risk": d["risk"],
                         "candidate": (d.get("candidate") or {}).get("value"),
                         **{k: d["decisions"][k]["value"] for k in d["decisions"]},
+                        "extras": d.get("extras", []),
                     }
                     if not full:
                         best = d["decisions"]["best_bet"]

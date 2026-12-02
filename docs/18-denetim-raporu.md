@@ -440,3 +440,25 @@ Matematik olarak ikisi de doğru, ama birlikte okununca çelişkili görünüyor
 **Erişilebilirlik:** Çubuk `aria-expanded` özellikli bir buton.
 
 **Testler:** E2E 17/17. Kartın açılması ve açık kartın erişilebilirlik taraması da test ediliyor.
+
+
+## 16. Yarı seçimleri: İY KG Var, 2Y KG Var, İY/MS, İY sonucu (kullanıcı: "yüksek oranlı… İY ve 2Y KG Var gibi olanlar da görünsün")
+
+**Önemli not (kullanıcıya açıkça söylendi):** Yüksek oran ile kesin tutmak birbirinin tersidir. Oran, tutma olasılığından gelir. Bu yüzden her seçimin yanında oran ve tutma sıklığı birlikte yazar.
+
+**Gerçek veriyle ölçüm** (7 lig, ilk yarı verisi olan 907 görülmemiş maç):
+
+| Seçim | Model | Gerçek | Ortalama adil oran | Karar |
+|---|---|---|---|---|
+| İY KG Var | %19 | %19 | ~5.5 | gösterilir |
+| 2Y KG Var | %26 | %30 | ~4.1 | gösterilir (model temkinli) |
+| İY sonucu (en olası) | %45 | %45 | ~2.2 | gösterilir |
+| İY/MS (en olası) | %33 | %32 | ~3.2 | gösterilir |
+| 2Y sonucu (en olası) | %45 | %39 | — | **gösterilmez** (model aşırı emin) |
+
+**Uygulama:**
+- Sunucu: `decision.half_extras`, kararda `extras`. Ana sayfa listesinde herkese açık. Yalnızca ilk yarı modeli o ligde sınavı geçtiyse hesaplanır.
+- Kart: "Tahmini gör" açılınca "Yarı seçimleri" listesi çıkar. Her satırda seçim, yüzdesiz sıklık ("≈ 5 maçta 1") ve modelin adil oranı (1 ÷ olasılık) yazar; yüksek orandan düşüğe sıralıdır.
+- Oranlar bahis şirketi oranı değildir; kartta bu da yazar.
+
+**Test:** `test_half_extras_odds_and_chance`. API 226/226, E2E 17/17.

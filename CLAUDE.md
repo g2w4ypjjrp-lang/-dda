@@ -117,5 +117,7 @@ yapar; zamanlayıcı 2–7 gün sonrasını 6 saatte bir tazeler (`fixtures-d2..
 Sadece banko; API `upcoming.skipped`) + 3 bağlantı. Skor ve MS bankosu HERKESE açık (`FREE_DECISION_KEYS`); banko zorlanmaz.
 Karar sürümü 5: skor kartın MS / 2.5 / KG kararlarıyla UYUMLU en olası skor (`_consistent_score`; MS 1 + 1-1 çelişkisi);
 İY skoru İY kararına uyar ve maç skorunu geçmez. Gerçek veride isabet düşmedi (124 → 130 / 1.151).
+Yarı seçimleri (`decision.half_extras` → `extras`, kartta "Yarı seçimleri"): İY KG Var, 2Y KG Var, İY/MS, İY sonucu; adil oran +
+yüzdesiz sıklık. 2Y sonucu bilerek yok (gerçek veride aşırı emin). "Yüksek oran + kesin" vaat edilmez.
 
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

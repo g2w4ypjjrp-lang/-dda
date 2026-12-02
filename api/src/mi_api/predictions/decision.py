@@ -256,6 +256,51 @@ def _joint(m: list[list[float]], rh: float, ra: float) -> list[tuple[int, int, i
     return cells
 
 
+def _chance(p: float) -> str:
+    """Yüzdesiz sıklık: "≈ 5 maçta 1" ya da "10 maçta 6"."""
+    if p >= 0.5:
+        return f"10 maçta {round(p * 10)}"
+    return f"≈ {max(2, round(1 / p))} maçta 1" if p > 0 else "çok düşük"
+
+
+# Gerçek veride (7 lig, 907 görülmemiş maç, docs/18 §16) olasılığı gerçekle uyumlu çıkan yarı
+# seçimleri. 2Y sonucu bilerek yok: model orada fazla emin (%45 dedi, %39 tuttu).
+def half_extras(m: list[list[float]], rh: float, ra: float) -> list[dict[str, Any]]:
+    """İY sonucu, İY/MS, İY KG Var, 2Y KG Var: modelin adil oranı ve tutma sıklığı.
+
+    Oranı yüksekten düşüğe sıralı (yüksek oran = seyrek tutar; kartta ikisi yan yana yazılır)."""
+    cells = _joint(m, rh, ra)
+
+    def r(a: int, b: int) -> str:
+        return "1" if a > b else "X" if a == b else "2"
+
+    iy: dict[str, float] = {"1": 0.0, "X": 0.0, "2": 0.0}
+    htft: dict[str, float] = {}
+    kg1 = kg2 = 0.0
+    for h, a, x, y, p in cells:
+        iy[r(x, y)] += p
+        key = f"{r(x, y)}/{r(h, a)}"
+        htft[key] = htft.get(key, 0.0) + p
+        if x > 0 and y > 0:
+            kg1 += p
+        if h - x > 0 and a - y > 0:
+            kg2 += p
+    best_iy = max(iy, key=lambda k: iy[k])
+    best_htft = max(htft, key=lambda k: htft[k])
+    picks = [
+        ("İY KG Var", kg1),
+        ("2Y KG Var", kg2),
+        (f"İY/MS {best_htft}", htft[best_htft]),
+        (f"İY {best_iy}", iy[best_iy]),
+    ]
+    out = [
+        {"label": label, "odds": round(1 / p, 2), "chance": _chance(p)}
+        for label, p in picks
+        if p > 0.02
+    ]
+    return sorted(out, key=lambda e: -float(e["odds"]))
+
+
 def _word(p: float) -> str:
     return "yüksek" if p >= 0.6 else "orta" if p >= 0.35 else "düşük"
 
@@ -428,6 +473,7 @@ def decide(
             "summary": [],
             "risk": "YÜKSEK",
             "scenarios": [],
+            "extras": [],
             "unsimulated": UNSIMULATED,
             "model_audit": model_audit(component_probs, components),
             "play": False,
@@ -528,6 +574,7 @@ def decide(
 
     # 4–5) İLK YARI / İKİNCİ YARI: yalnızca ilk yarı modeli testten geçtiyse.
     sims: list[dict[str, str]] = []
+    extras: list[dict[str, Any]] = []
     if has_half:
         rh, ra = float(fh["split"]["home"]), float(fh["split"]["away"])  # type: ignore[index]
         htm = _thin(m, rh, ra)
@@ -546,6 +593,7 @@ def decide(
         first_half_score["home"], first_half_score["away"] = x, y
         fav_key = {"1": "home", "X": "draw", "2": "away"}[fav_letter]
         sims = scenarios(m, (rh, ra), fav_key)
+        extras = half_extras(m, rh, ra)
     else:
         why = "İlk yarı modeli bu ligde testten geçmedi; yarı tahmini verilmiyor."
         first_half, second_half = line(ELE, why), line(ELE, why)
@@ -563,6 +611,7 @@ def decide(
         "summary": summary(features, one_x_two, similar, traits),
         "risk": risk,
         "scenarios": sims,
+        "extras": extras,
         "unsimulated": UNSIMULATED,
         "model_audit": model_audit(component_probs, components),
         "play": play,

@@ -223,3 +223,25 @@ def test_score_consistent_with_result_and_goals() -> None:
         if x["first_half_score"]["value"] != protocol.ELE:
             fx, fy = x["first_half_score"]["home"], x["first_half_score"]["away"]
             assert fx <= sh and fy <= sa  # ilk yarı golü maç golünü geçmez
+
+
+def test_half_extras_odds_and_chance() -> None:
+    """Kullanıcı: "İY KG Var, 2Y KG Var gibi yüksek oranlılar da görünsün". Her seçim modelin adil
+    oranı ve yüzdesiz tutma sıklığıyla verilir; 2Y sonucu (gerçek veride aşırı emin) verilmez."""
+    probs = {**markets(1.6, 1.2), "first_half": first_half(1.6, 1.2)}
+    d = _decide(probs)
+    ex = d["extras"]
+    labels = [e["label"] for e in ex]
+    assert "İY KG Var" in labels and "2Y KG Var" in labels
+    assert any(lb.startswith("İY/MS ") for lb in labels) and any(
+        lb.startswith("İY ") and "/" not in lb and "KG" not in lb for lb in labels
+    )
+    assert not any(lb.startswith(("2Y 1", "2Y X", "2Y 2")) for lb in labels)
+    odds = [e["odds"] for e in ex]
+    assert odds == sorted(odds, reverse=True) and all(o > 1 for o in odds)
+    assert all("maçta" in e["chance"] and "%" not in e["chance"] for e in ex)
+    # İY KG Var: iki takımın da ilk yarıda gol atması — tutarlılık: KG Var (maç) olasılığından az.
+    kg_iy = next(e for e in ex if e["label"] == "İY KG Var")
+    assert kg_iy["odds"] > 1 / probs["btts"]["yes"]
+    # İY modeli yoksa ek seçim yok (uydurulmaz).
+    assert _decide(markets(1.6, 1.2))["extras"] == []

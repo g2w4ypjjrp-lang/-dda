@@ -26,8 +26,10 @@ export interface UpcomingItem {
   one_x_two: { home: number; draw: number; away: number };
   favourite: { pick: "1" | "X" | "2"; probability: number };
   pick: { market: string; pick: string; label: string; probability: number };
-  decision?: { play: boolean; verdict: "BANKO" | "ADAY" | "ELE"; candidate: string | null; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string; result?: string; best_bet?: string; risk?: string };
+  decision?: { play: boolean; verdict: "BANKO" | "ADAY" | "ELE"; candidate: string | null; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string; result?: string; best_bet?: string; risk?: string; extras?: Extra[] };
 }
+/** Yarı seçimleri: modelin adil oranı ve yüzdesiz tutma sıklığı (yüksek oran = seyrek tutar). */
+export interface Extra { label: string; odds: number; chance: string }
 export interface SkippedItem {
   fixture_id: number;
   kickoff_at: string;
@@ -95,6 +97,7 @@ interface Row {
   home_logo: string | null;
   away_logo: string | null;
   score: [string, string] | null;
+  extras: Extra[];
   kind: Kind;
   pick: string;
   note?: string;
@@ -111,7 +114,7 @@ function toRow(it: UpcomingItem): Row {
   return {
     fixture_id: it.fixture_id, kickoff_at: it.kickoff_at, day: localDay(it.kickoff_local),
     league: it.competition.name, home: it.home, away: it.away, home_logo: it.home_logo, away_logo: it.away_logo,
-    score: sc, kind, pick,
+    score: sc, extras: d?.extras ?? [], kind, pick,
   };
 }
 
@@ -119,7 +122,7 @@ function skipRow(it: SkippedItem): Row {
   return {
     fixture_id: it.fixture_id, kickoff_at: it.kickoff_at, day: localDay(it.kickoff_local),
     league: it.competition.name, home: it.home, away: it.away, home_logo: null, away_logo: null,
-    score: null, kind: "yok", pick: "Tahmin yok", note: it.reason,
+    score: null, extras: [], kind: "yok", pick: "Tahmin yok", note: it.reason,
   };
 }
 
@@ -205,6 +208,23 @@ function MatchCard({ r, now }: { r: Row; now: number }) {
               <span className="truncate">{r.pick}</span>
             </span>
           </div>
+          {r.extras.length > 0 && (
+            <div className="mt-4 text-left">
+              <div className="mb-1.5 text-[11.5px] font-medium uppercase tracking-[0.12em] text-text-2">Yarı seçimleri</div>
+              <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                {r.extras.map((e) => (
+                  <li key={e.label} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                    <span className="font-semibold text-text">{e.label}</span>
+                    <span className="flex items-center gap-2 text-right">
+                      <span className="text-[12px] text-text-2">{e.chance}</span>
+                      <span className="num rounded-lg bg-gold-soft px-2 py-0.5 font-bold text-text">{e.odds.toFixed(2)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-[11.5px] text-text-2">Oran modelin adil oranıdır (bahis şirketi oranı değil). Yüksek oran = daha seyrek tutar.</p>
+            </div>
+          )}
           <Link href={`/maclar/${r.fixture_id}`} className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-gold hover:underline">
             Ayrıntılı analiz <ArrowRight className="size-3.5" aria-hidden />
           </Link>
