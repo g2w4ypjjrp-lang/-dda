@@ -47,6 +47,12 @@ Sonuçta şu iki klasör olmalı:
 - `C:\Kurulum\Futbol\match-intelligence`
 - `C:\Kurulum\Futbol\web-hazir`
 
+**ZIP'i iPhone, iPad veya Mac ile indiriyorsanız:**
+- **iPhone / iPad:** ZIP'e dokunmayın; dokunursanız Dosyalar uygulaması onu klasöre açar. Dosyaya basılı tutun → **Paylaş**. Ardından iCloud Drive, e-posta ya da kullandığınız uzak masaüstü uygulamasıyla sunucuya **ZIP olarak** gönderin.
+- **Mac:** Safari indirdiği ZIP'leri kendiliğinden açabilir. Bunu önlemek için Safari → Ayarlar → Genel → "İndirdikten sonra güvenli dosyaları aç" seçeneğini kapatın. ZIP zaten açıldıysa, oluşan klasörü değil **ZIP dosyasını** yeniden indirip sunucuya taşıyın.
+- **Neden?** Paketteki `web-hazir\.next` klasörü gizlidir. Mac Finder bu klasörü göstermez ve klasör elle taşınırken kaybolabilir. Kurulum betiği eksikliği fark eder ve çalışan siteyi bozmadan durur. Mac'in eklediği `__MACOSX`, `._*` ve `.DS_Store` dosyalarını da kendiliğinden siler.
+- ZIP'i her zaman **sunucuda, Windows'ta** "Tümünü ayıkla" ile açın.
+
 ### 2. DNS
 
 Alan adı panelinizde `futbol` için bir **A kaydı** ekleyin. Değer olarak `canarslan.net.tr` ile aynı IP adresini yazın.

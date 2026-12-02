@@ -9,8 +9,29 @@ Yaz "Futbol klasörü: $Kok"
 
 # --- 1. Ön kontroller -----------------------------------------------------------------------
 $webPaket = Join-Path $Kok 'web-hazir'
+# ZIP bir Mac/iPhone'da açılıp yeniden sıkıştırıldıysa: Apple'ın eklediği __MACOSX, ._* ve .DS_Store
+# dosyaları temizlenir (yalnızca kurulum dosyalarında; veri klasörüne dokunulmaz).
+$apple = 0
+foreach ($yer in @($Kok, $Proje, $webPaket)) {
+    $d = Join-Path $yer '__MACOSX'
+    if (Test-Path $d) { Remove-Item -Recurse -Force $d; $apple++ }
+}
+foreach ($yer in @($Proje, $webPaket)) {
+    if (Test-Path $yer) {
+        Get-ChildItem -Path $yer -Recurse -Force -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like '._*' -or $_.Name -eq '.DS_Store' } |
+            ForEach-Object { Remove-Item -Force $_.FullName; $apple++ }
+    }
+}
+if ($apple -gt 0) { Yaz "Apple (Mac/iPhone) artığı $apple dosya/klasör temizlendi" }
 if (-not (Test-Path (Join-Path $webPaket 'server.js')) -and -not (Test-Path (Join-Path $WebDir 'server.js'))) {
     Dur "Hazır web paketi yok: $webPaket (kurulum ZIP'indeki web-hazir klasörü)"
+}
+# web-hazir\.next gizli bir klasördür; Mac Finder'da görünmez ve elle taşınırken kaybolabilir. Eksikse
+# kurulum durur (yoksa çalışan site bozuk paketle değiştirilirdi).
+if ((Test-Path (Join-Path $webPaket 'server.js')) -and -not (Test-Path (Join-Path $webPaket '.next\BUILD_ID'))) {
+    Dur ("web-hazir\.next klasörü eksik. ZIP muhtemelen Mac/iPhone'da açılıp klasör olarak taşındı. " +
+         "Çözüm: futbol-windows-kurulum.zip dosyasını AÇMADAN sunucuya kopyalayın ve Windows'ta 'Tümünü ayıkla' ile açın.")
 }
 $bos = Bos-Bellek-MB
 # Güncellemede futbol zaten çalışıyor: kurulum onu durdurup yeniden başlatır, kullandığı bellek geri gelir.
