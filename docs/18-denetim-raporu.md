@@ -43,7 +43,7 @@ Site bir futbol **analiz** sitesidir. Bahis yapmaz, kimseye para yatırtmaz.
 
 **Otomatik testler (son kod, bu denetimde koşuldu):**
 - Başlangıçta: API 222/222, ML 50/50.
-- §11 değişikliklerinden sonra: API 223/223, ML 51/51, uçtan uca tarayıcı testleri 16/16. Bunlara erişilebilirlik taraması da dahildir.
+- §11 değişikliklerinden sonra: API 223/223, ML 51/51, uçtan uca tarayıcı testleri 17/17. Bunlara erişilebilirlik taraması da dahildir. Gönderilen Windows derlemesiyle koşulan turda 2 kupon testi bir test yarışı yüzünden başarısız oldu: önceki denemenin sonucu ekranda kalıyordu. Test, sunucu cevabını bekleyecek şekilde düzeltildi ve yeniden koşuldu; ikisi de geçti.
 
 ## 2. Nesine maçlarını görebiliyor mu?
 

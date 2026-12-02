@@ -21,7 +21,10 @@ async function generateCoupon(page: Page): Promise<boolean> {
     await page.getByRole("button", { name: day, exact: true }).click();
     for (const profile of ["Dengeli", "Yüksek risk", "Düşük risk"]) {
       await page.getByText(profile, { exact: true }).click();
+      // Önceki denemenin sonucu ekranda kalır: bu denemenin cevabını bekle, sonra oku.
+      const answered = page.waitForResponse((r) => r.url().includes("/v1/coupons/generate"));
       await page.getByRole("button", { name: "Kupon oluştur" }).click();
+      await answered;
       const ok = page.getByRole("heading", { name: "Önerilen kupon" });
       await expect(ok.or(page.getByRole("alert").filter({ hasText: /tarandı|maç yok/ }))).toBeVisible();
       if (await ok.isVisible()) return true;
