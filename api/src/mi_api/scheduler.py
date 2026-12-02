@@ -25,6 +25,9 @@ log = logging.getLogger("mi_api.scheduler")
 TICK_S = 5.0
 
 
+RETRY = timedelta(minutes=10)  # seyrek işler başarısız olunca yeniden deneme aralığı
+
+
 @dataclass
 class Job:
     name: str
@@ -97,8 +100,11 @@ class Scheduler:
             self.jobs = build_jobs(self.settings)
 
     async def _run(self, job: Job) -> None:
+        ok = False
         try:
             result = await job.run()
+            # Veri işleri hata fırlatmadan "failed"/"skipped" dönebilir (ör. sağlayıcı kotası dolu).
+            ok = not (isinstance(result, dict) and result.get("status") in ("failed", "skipped"))
             log.info(
                 "zamanlanmış iş tamam",
                 extra={"fields": {"job": job.name, "result": str(result)[:300]}},
@@ -107,6 +113,10 @@ class Scheduler:
             log.exception("zamanlanmış iş başarısız", extra={"fields": {"job": job.name}})
         finally:
             job.running = False
+            # Seyrek iş (ör. 6 saatte bir) başarısızsa tam aralığı beklemez: RETRY sonra yeniden denenir.
+            # (Kurulumda kota dolunca 2–7 gün sonraki maçlar 6 saat bayat kalıyordu.)
+            if not ok and job.every is not None and job.every > RETRY and job.last_run is not None:
+                job.last_run = self.clock() - job.every + RETRY
 
     def tick(self) -> list[str]:
         """Zamanı gelen işleri başlatır; başlatılanların adlarını döner."""

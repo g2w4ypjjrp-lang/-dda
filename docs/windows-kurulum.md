@@ -103,6 +103,7 @@ Bu komut tek kullanımlık bir bağlantı verir. Sonrasında:
 |---|---|
 | Durum, bellek, son yedekler | `futbol.ps1 durum` |
 | Elle yedek (geri yükleyerek doğrular) | `futbol.ps1 yedek` |
+| Maçlar "veri güncel değil" diye tahminsiz kaldıysa (8 günü tazeler + tahmin) | `futbol.ps1 veri-tazele` |
 | Parolayı unuttum (tek kullanımlık bağlantı, 2 saat) | `futbol.ps1 parola EPOSTA` |
 | Telefon/doğrulama uygulaması da kayıp | `futbol.ps1 parola EPOSTA -MfaSifirla` |
 | Kendi hesabınıza kupon hakkı (ödemesiz ELITE, 10 yıl) | `futbol.ps1 paket EPOSTA` |

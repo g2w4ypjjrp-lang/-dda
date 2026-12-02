@@ -123,6 +123,34 @@ async def test_scheduler_runs_jobs_without_overlap() -> None:
     assert calls.count("slow") == 1 and calls.count("boom") == 2
 
 
+async def test_rare_job_retried_soon_after_failure() -> None:
+    """6 saatlik iş kota yüzünden atlanırsa 6 saat değil, 10 dakika sonra yeniden denenir."""
+    results = [{"status": "skipped", "message": "kota"}, {"status": "succeeded"}]
+    calls: list[int] = []
+
+    async def fetch() -> dict[str, str]:
+        calls.append(1)
+        return results[len(calls) - 1]
+
+    t = [datetime(2026, 12, 2, 12, 0, tzinfo=UTC)]
+    s = Scheduler(
+        Settings(database_url="postgresql://x/y"),
+        clock=lambda: t[0],
+        jobs=[Job("fixtures-d3", fetch, every=timedelta(hours=6))],
+    )
+    assert s.tick() == ["fixtures-d3"]
+    await asyncio.sleep(0.01)
+    t[0] += timedelta(minutes=9)
+    assert s.tick() == []
+    t[0] += timedelta(minutes=2)
+    assert s.tick() == ["fixtures-d3"]  # başarısızlıktan ~10 dk sonra
+    await asyncio.sleep(0.01)
+    t[0] += timedelta(hours=1)
+    assert s.tick() == []  # başarılı oldu: normal 6 saatlik aralık
+    await s.stop()
+    assert len(calls) == 2
+
+
 async def test_real_jobs_run_against_database(dsn: str, monkeypatch: Any) -> None:
     monkeypatch.setenv("MI_DATABASE_URL", dsn)
     s = Scheduler(Settings(database_url=dsn, single_server=True))

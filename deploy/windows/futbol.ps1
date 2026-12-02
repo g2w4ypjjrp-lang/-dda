@@ -1,6 +1,6 @@
 ﻿# futbol.canarslan.net.tr yönetim komutları (Yönetici PowerShell):
 #   futbol.ps1 durum | yonetici EPOSTA "AD SOYAD" | parola EPOSTA [-MfaSifirla] | paket EPOSTA [PRO|ELITE] | yedek | durdur | baslat | yeniden-baslat | loglar [api|web|tahmin|egitim]
-#              tahmin-hazirla [-Sezon 4] [-Deneme 25] [-SadeceEgit] [-Lig AD] | tahmin | egitim | model-durum | kaldir -Onay [-VeriyiSil]
+#              tahmin-hazirla [-Sezon 4] [-Deneme 25] [-SadeceEgit] [-Lig AD] | tahmin | veri-tazele | egitim | model-durum | kaldir -Onay [-VeriyiSil]
 param(
     [Parameter(Position = 0)][string]$Komut = 'durum',
     [Parameter(Position = 1)][string]$A1,
@@ -74,6 +74,18 @@ switch ($Komut) {
         if ((Get-Service $PgServis).Status -ne 'Running') { Start-Service $PgServis }
         foreach ($h in @('api', 'web')) { Start-ScheduledTask -TaskPath $GorevYolu -TaskName "Futbol-$h" }
         Bekle-Hazir
+    }
+    'veri-tazele' {
+        # Önümüzdeki 8 günün maç verisini elle tazeler (kota için istekler arası 9 sn), sonra tahmin yazar.
+        # "Maç verisi güncel değil" çekimserlikleri için (zamanlayıcı bunu 6 saatte bir kendisi yapar).
+        Ortam-Yukle
+        foreach ($g in 0..7) {
+            $d = (Get-Date).ToUniversalTime().AddDays($g).ToString('yyyy-MM-dd')
+            Yaz "Maç verisi: $d"
+            Mi-Admin football-sync fixtures_date --date $d | Out-Host
+            Start-Sleep -Seconds 9
+        }
+        & (Join-Path $PSScriptRoot 'futbol.ps1') tahmin
     }
     'tahmin' {
         if (-not (Test-Path $MlPy)) { Dur 'Tahmin motoru kurulu değil: önce futbol.ps1 tahmin-hazirla' }
