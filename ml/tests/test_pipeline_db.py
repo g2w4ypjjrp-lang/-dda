@@ -128,7 +128,8 @@ def test_stale_abstention_rewritten_after_refresh(
         bootstrap=5, min_test_n=10, max_ece=1.0, max_interval_width=1.0, max_disagreement=1.0
     )
     sql.execute(
-        "UPDATE football_fixtures SET fetched_at=%s WHERE status='scheduled'", (NOW - timedelta(days=3),)
+        "UPDATE football_fixtures SET fetched_at=%s WHERE status='scheduled'",
+        (NOW - timedelta(days=3),),
     )
     stale = _predict(session, comp, now=NOW, thresholds=loose)
     assert len(stale) == 2 and all(p.status == "abstained" for p in stale)

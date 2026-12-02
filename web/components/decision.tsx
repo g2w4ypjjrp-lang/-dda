@@ -137,6 +137,7 @@ export function DecisionCard({ d }: { d: Decision }) {
         </ul>
       </details>
       <p className="border-t border-line bg-bg-elevated px-5 py-2.5 text-[11.5px] text-muted">
+        Banko yalnızca maç sonucundan (1/X/2) seçilir. Modelin hiç görmediği 1.151 maçlık testte bu güçteki bankoların yaklaşık 10'da 7'si tuttu; oranları genellikle düşüktür (~1.40).
         Kararlar maçtan önce yazılmış kayıttan üretilir ve değiştirilemez. Hiçbir maç kesin değildir; kazanç garantisi yoktur.
       </p>
     </Card>

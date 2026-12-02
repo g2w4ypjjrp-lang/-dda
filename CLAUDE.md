@@ -98,7 +98,7 @@ Kaynakta olmayan veri (oyuncu, taktik, xG, haber, hava, oran) "veri yok" — uyd
 Faz 2 öğrenme (`docs/16-faz2-ogrenme-raporu.md`): `mi_ml/memory.py` (team_profiles/league_profiles, sürümlü,
 değiştirilemez), `similar.py` (benzer maç → data_snapshot.similar), `review.py` (ml_prediction_reviews: maç başına
 inceleme + hata kategorileri), senaryo özellikleri `features._scenarios`; döngü `jobs.settle_all` (settle → review →
-learn). Karar sürümü 2: BANKO ≥ %85, ADAY ≥ %78 (0,75 ile maçların ~%98'i banko çıkıyordu). Oyuncu/teknik direktör/
+learn). Karar sürümü 2: BANKO ≥ %85, ADAY ≥ %78 (sürüm 4'te değişti, aşağıya bakın). Oyuncu/teknik direktör/
 dakika/hava verisi yok — uydurma.
 
 Faz 4 (`docs/17-faz4-nesine-raporu.md`): Nesine'nin resmî API'si yok; robots.txt bülten/API/hesap/kupon yollarını
@@ -106,5 +106,12 @@ kapatıyor → Nesine'den otomatik veri çekme, hesap bağlama, kupon aktarma YA
 Kullanıcı Nesine oranlarını kupona elle girer (`LegIn.odds`, `apply_entered_odds`). Karar sürümü 3: MS, skor adayları
 (top-3), İY skoru, en güçlü bahis, risk, koşullu senaryolar (`scenarios`), `model_audit`. Görülmemiş test döneminde
 skor isabeti: `backtest.score_accuracy` → `metrics.score_test` → `performance.model_tests`.
+
+Denetim + karar sürümü 4 (`docs/18-denetim-raporu.md`): 7 lig gerçek veriyle tekrar oynatıldı (1.151 görülmemiş maç).
+Bulgular: MS olasılıkları kalibre, 2.5/KG aşırı emin; model Pinnacle kapanışının gerisinde (log loss 1,014 / 0,991).
+Kullanıcı kararı: banko YALNIZCA maç sonucu (≥ %65; ADAY ≥ %60), 1.5 Üst / 3.5 Alt / çifte şans / yarı 0.5–1.5 çizgileri
+ve alternatif skor YOK; otomatik seçim ve kupon `coupons.engine.STRONG_PICKS` (MS, 2.5, KG). Eşik değiştirmek = yeni
+ölçüm (seçim + ayrı doğrulama dönemi), tahminle değil. Bayat veri düzeltmesi: `pipeline` yinelemeyi maçın son kaydına göre
+yapar; zamanlayıcı 2–7 gün sonrasını 6 saatte bir tazeler (`fixtures-d2..d7`).
 
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

@@ -23,23 +23,31 @@ from mi_api.coupons.engine import Candidate, strongest_pick
 VERSION = 4  # 2: BANKO/ADAY/ELE + gerekçe; 3: MS, skor adayları, İY skoru, en güçlü bahis,
 #            risk, senaryo simülasyonları, model çatışma denetimi; 4: banko ve en güçlü bahis
 #            yalnızca MS / 2.5 Alt-Üst / KG (1.5 Üst, 3.5 Alt, çifte şans yok), tek skor (alternatif
-#            yok), eşikler 7 ligin görülmemiş maçlarında ölçülen isabetle (docs/18-denetim-raporu.md)
+#            yok), eşikler 7 ligin görülmemiş maçlarında ölçüldü (docs/18-denetim-raporu.md)
 ELE = "ELE"
 
 # Eşikler (olasılık, arka planda).
-BANKO_MIN_P = 0.85  # 0.75 ile maçların ~%98i "banko" oluyordu (1.5 Üst, 3.5 Alt): anlamsız
-ADAY_MIN_P = 0.78  # banko eşiğinin altında ama izlenmeye değer seçim
+# Sürüm 4 eşikleri 7 ligin (Premier League, Championship, Bundesliga, Serie A, La Liga, Ligue 1,
+# Süper Lig) modelin hiç görmediği 1.151 maçında ölçüldü (docs/18-denetim-raporu.md):
+# - Maç sonucu olasılıkları gerçekle uyumlu (ör. %65–75 denen maçların ~%76'sı tuttu).
+# - 2.5 Alt/Üst ve KG'de model aşırı emin (%65–75 denen seçimlerin ~%55–58'i tuttu). Bu yüzden
+#   BANKO yalnızca maç sonucundan çıkar.
+# - MS ≥ 0,65: seçim döneminde %78,9, ayrı doğrulama döneminde %70,4 tuttu (maçların ~%14'ü,
+#   ortalama kapanış oranı ~1.42). Eşiği yükseltmek doğrulamada isabeti artırmadı.
+BANKO_MIN_P = 0.65  # maç sonucu (1/X/2) seçiminin olasılığı
+ADAY_MIN_P = 0.60  # banko eşiğinin biraz altı (doğrulamada ~%69), izlenir ve ayrıca sayılır
 KG_MIN_P = 0.60
 RESULT_MIN_P = 0.45  # maç sonucu (1/X/2) kararı için en olası sonucun alt sınırı
-BEST_BET_MIN_P = 0.60
+BEST_BET_MIN_P = 0.55  # en güçlü bahis: MS (doğrulamada ~%66)
+GOALS_BEST_MIN_P = 0.70  # MS zayıfsa 2.5 / KG ancak bu güçte en güçlü bahis olur
 LETTER = {"home": "1", "draw": "X", "away": "2"}
 TOTAL_MIN_P = 0.60
 HALF_RESULT_MIN_P = 0.50
-HALF_GOALS_MIN_P = 0.68
 MIN_HISTORY = 10  # her iki takım için en az bu kadar geçmiş maç (A)
 MAX_CONTRADICTIONS = 1  # daha fazlası → ELE (L)
 
-BANKO_CODES = frozenset({"1x2", "total", "btts"})  # seçimler: coupons.engine.STRONG_PICKS
+BANKO_CODES = frozenset({"1x2"})  # banko yalnızca maç sonucu
+GOAL_CODES = frozenset({"total", "btts"})  # 2.5 Alt/Üst, KG (coupons.engine.STRONG_PICKS)
 RESULT_LABEL = {"1": "1", "X": "X", "2": "2"}
 
 
@@ -86,17 +94,15 @@ def _over(m: list[list[float]], line: float) -> float:
 
 
 def _half_call(m: list[list[float]], prefix: str) -> tuple[str, str | None]:
-    """Yarı kararı: önce sonuç (1/X/2), olmazsa gol çizgisi; ikisi de eşiği geçmezse ELE."""
+    """Yarı kararı: yalnızca yarı sonucu (1/X/2); eşiği geçmezse ELE.
+
+    Sürüm 4: "0.5 Üst", "1.5 Alt" gibi kendiliğinden tutan gol çizgileri verilmez (kullanıcı kararı;
+    v3'te yarı kararlarının ~%70'i bunlardı)."""
     res = _result(m)
     best = max(res, key=lambda k: res[k])
     if res[best] >= HALF_RESULT_MIN_P:
         return f"{prefix} {best}", None
-    o05, o15 = _over(m, 0.5), _over(m, 1.5)
-    if o05 >= HALF_GOALS_MIN_P:
-        return f"{prefix} 0.5 ÜST", None
-    if 1 - o15 >= HALF_GOALS_MIN_P:
-        return f"{prefix} 1.5 ALT", None
-    return ELE, "Bu yarı için hiçbir seçim karar eşiğini geçmiyor"
+    return ELE, "Bu yarının sonucunda belirgin bir taraf yok"
 
 
 # --- Kapsam (A–N) ve çapraz kontrol --------------------------------------------------------------
@@ -404,10 +410,11 @@ def decide(
 
     # 1) BANKO: en güçlü tek seçim; eşik + çekirdek veri + çelişki yok.
     #    ADAY: çekirdek veri sağlam, seçim banko eşiğinin biraz altında (izlenir, ayrıca sayılır).
-    pick = strongest_pick(Candidate(0, fixture_id, probs, reliability, {}), BANKO_CODES)
+    cand_ = Candidate(0, fixture_id, probs, reliability, {})
+    pick = strongest_pick(cand_, BANKO_CODES)
     candidate: dict[str, Any] | None = None
     if pick is None or pick.probability < BANKO_MIN_P:
-        banko = line(ELE, "Hiçbir seçim banko eşiğini geçmiyor.")
+        banko = line(ELE, "Maç sonucunda banko olacak kadar güçlü favori yok.")
         if pick is not None and pick.probability >= ADAY_MIN_P and not reasons:
             candidate = {
                 "value": pick.market.label,
@@ -438,9 +445,17 @@ def decide(
         else line(ELE, "Maç sonucunda belirgin favori yok.")
     )
     result["pick"] = fav_letter
-    if pick is not None and pick.probability >= BEST_BET_MIN_P:
-        best_bet = line(pick.market.label)
-        best_bet["market"], best_bet["pick"] = pick.market.code, pick.market.pick
+    goals = strongest_pick(cand_, GOAL_CODES)
+    best = (
+        pick
+        if pick is not None and pick.probability >= BEST_BET_MIN_P
+        else goals
+        if goals is not None and goals.probability >= GOALS_BEST_MIN_P
+        else None
+    )
+    if best is not None:
+        best_bet = line(best.market.label)
+        best_bet["market"], best_bet["pick"] = best.market.code, best.market.pick
     else:
         best_bet = line(ELE, "Hiçbir bahis türünde güçlü tercih yok.")
 
@@ -487,16 +502,7 @@ def decide(
     if not play and not reasons:
         reasons.append(banko["reason"] or "Banko seçim yok.")
     verdict = "BANKO" if play else "ADAY" if candidate else "ELE"
-    best_p = pick.probability if pick is not None else 0.0
-    risk = (
-        "YÜKSEK"
-        if reasons and not play and not candidate
-        else "DÜŞÜK"
-        if best_p >= BANKO_MIN_P and not conflicts
-        else "ORTA"
-        if best_p >= 0.70
-        else "YÜKSEK"
-    )
+    risk = "DÜŞÜK" if play and not conflicts else "ORTA" if play or candidate else "YÜKSEK"
     return {
         "version": VERSION,
         "verdict": verdict,

@@ -34,13 +34,14 @@ def test_strong_favourite_gives_all_seven_decisions() -> None:
     d = _decide(probs)
     dec = d["decisions"]
     assert d["play"] is True and d["play_reasons"] == []
-    assert dec["banko"]["value"] != protocol.ELE and dec["banko"]["market"] in protocol.BANKO_CODES
+    assert dec["banko"]["value"] == "Maç sonucu: 1" and dec["banko"]["market"] == "1x2"
     assert dec["score"]["value"] in ("2-0", "1-0", "3-0")
     assert dec["btts"]["value"] == "KG YOK"
     assert dec["first_half"]["value"].startswith("İY ") and dec["second_half"]["value"].startswith(
         "2Y "
     )
-    assert dec["total"]["value"] != protocol.ELE
+    # 2.5 çizgisi eşiğe yakın: 1.5 Üst / 3.5 Alt gibi yedek çizgi verilmez (sürüm 4).
+    assert dec["total"]["value"] == protocol.ELE and "2.5" in dec["total"]["reason"]
     # Kapsam: kaynakta olmayan veri "yok" olarak işaretlenir, uydurulmaz.
     cov = {c["key"]: c for c in d["coverage"]}
     assert [c["key"] for c in d["coverage"]] == list("ABCDEFGHIJKLMN")
@@ -101,13 +102,16 @@ def test_evaluate_results() -> None:
     res = protocol.evaluate(d, (h, a), (min(h, 1), 0))
     assert res["score"] is True and res["btts"] is (h == 0 or a == 0)
     assert set(res) == {
-        "banko", "candidate", "result", "score", "score_top3", "first_half_score", "btts",
+        "banko", "candidate", "result", "score", "first_half_score", "btts",
         "first_half", "second_half", "total", "best_bet",
     }  # fmt: skip
     assert protocol._hit("2.5 ÜST", 2, 1) is True and protocol._hit("İY X", 0, 0) is True
     assert protocol._hit("2Y 1.5 ALT", 1, 0) is True and protocol._hit("1.5 ÜST", 1, 0) is False
     even = _decide(markets(1.3, 1.25))
     assert protocol.evaluate(even, (1, 1), None)["banko"] is None  # ELE sayılmaz
+    # Yayımlanmamış (çekimser) kayıtta skor yok: ıska sayılmaz (sürüm 3'te sayılıyordu).
+    abst = _decide(None, status="abstained", abstain_reasons=[{"code": "x", "message": "Veri yok"}])
+    assert protocol.evaluate(abst, (1, 0), None)["score"] is None
 
 
 def test_verdict_levels_and_summary() -> None:
@@ -121,13 +125,13 @@ def test_verdict_levels_and_summary() -> None:
     assert "Benzer koşullardaki 40 geçmiş maç" in text and "Ev sahibi: Önde" in text
     assert "ev sahibi lehine" in text and "%" not in text
     # Banko eşiğinin altında ama ≥ aday eşiği: ADAY (aday seçim ayrıca sayılır).
-    mid = _decide(markets(1.6, 1.4))  # en güçlü seçim 1.5 Üst ≈ 0,80
-    assert mid["verdict"] == "ADAY" and mid["candidate"]["value"] == "1.5 Üst"
+    mid = _decide(markets(1.9, 0.9))  # ev sahibi ≈ 0,61: banko eşiğinin (0,65) altı
+    assert mid["verdict"] == "ADAY" and mid["candidate"]["value"] == "Maç sonucu: 1"
     assert mid["decisions"]["banko"]["value"] == protocol.ELE
     assert "aday seçim" in mid["decisions"]["banko"]["reason"]
     # Aday eşiğinin de altında: ELE.
     assert _decide(markets(1.3, 1.25))["verdict"] == "ELE"
-    # Sonuç takibi aday seçimi ayrıca sayar (2-1: 1.5 Üst tuttu).
+    # Sonuç takibi aday seçimi ayrıca sayar (2-1: ev sahibi kazandı).
     assert protocol.evaluate(mid, (2, 1), None)["candidate"] is True
     # Zayıf benzerlik kanıtı açıkça yazılır.
     weak = _decide(probs, similar={**sim, "n": 12, "strength": "zayıf"})
@@ -144,8 +148,7 @@ def test_v3_score_candidates_scenarios_and_model_audit() -> None:
     d = _decide(probs, component_probs=comps, components={"dixon_coles": 0.7, "lightgbm": 0.3})
     dec = d["decisions"]
     assert dec["result"]["value"] == "MS 1" and dec["best_bet"]["value"] != protocol.ELE
-    alts = d["score_alternatives"]
-    assert len(alts) == 3 and alts[0]["value"] == dec["score"]["value"]
+    assert "score_alternatives" not in d  # sürüm 4: tek skor, alternatif yok
     assert dec["first_half_score"]["value"].startswith("İY ")
     assert d["risk"] in ("DÜŞÜK", "ORTA", "YÜKSEK")
     names = [s["name"] for s in d["scenarios"]]
@@ -155,13 +158,38 @@ def test_v3_score_candidates_scenarios_and_model_audit() -> None:
     audit = d["model_audit"]
     assert {m["model"] for m in audit["models"]} == {"Dixon-Coles", "LightGBM"}
     assert audit["level"] == "yüksek"  # iki model arasında ev sahibi için 0,21 fark
-    # Sonuç takibi: top-3 skor, maç sonucu, en güçlü bahis, İY skoru.
-    h, a = alts[2]["home"], alts[2]["away"]
+    # Sonuç takibi: skor, maç sonucu, en güçlü bahis, İY skoru.
+    h, a = 1, 2
     res = protocol.evaluate(d, (h, a), (0, 0))
-    assert res["score_top3"] is True and res["score"] is False
-    assert res["result"] is (h > a)
+    assert res["score"] is False and "score_top3" not in res
+    assert res["result"] is False and res["best_bet"] is False
     assert res["first_half_score"] is (dec["first_half_score"]["value"] == "İY 0-0")
     # İY modeli yoksa İY skoru ve senaryolar yok (uydurulmaz).
     no_half = _decide(markets(2.2, 0.8))
     assert no_half["decisions"]["first_half_score"]["value"] == protocol.ELE
     assert no_half["scenarios"] == []
+
+
+def test_v4_banko_only_from_match_result() -> None:
+    """Sürüm 4: banko yalnızca MS; 2.5 / KG en güçlü bahis olabilir ama banko olamaz.
+
+    Gerekçe (denetim, 7 lig, görülmemiş 1.151 maç): MS olasılıkları gerçekle uyumlu; 2.5 ve KG'de
+    model aşırı emin. 1.5 Üst, 3.5 Alt ve çifte şans hiçbir otomatik kararda kullanılmaz."""
+    goals = _decide(markets(2.4, 2.0))  # bol gollü, dengeli maç
+    dec = goals["decisions"]
+    assert goals["verdict"] == "ELE" and dec["banko"]["value"] == protocol.ELE
+    assert dec["best_bet"]["value"] == "2.5 Üst" and dec["total"]["value"] == "2.5 ÜST"
+    for d in (goals, _decide(markets(2.6, 0.5)), _decide(markets(1.9, 0.9))):
+        for key in ("banko", "best_bet", "total"):
+            assert not any(x in d["decisions"][key]["value"] for x in ("1.5", "3.5", "Çifte"))
+    # Yarılar: yalnızca yarı sonucu (0.5 Üst / 1.5 Alt gibi çizgiler yok).
+    for lam, mu in ((2.6, 0.5), (1.3, 1.25), (2.4, 2.0), (0.9, 0.8)):
+        half = _decide({**markets(lam, mu), "first_half": first_half(lam, mu)})["decisions"]
+        for key in ("first_half", "second_half"):
+            assert half[key]["value"] in (
+                protocol.ELE,
+                *(f"{p} {r}" for p in ("İY", "2Y") for r in "1X2"),
+            )
+    strong = _decide(markets(2.6, 0.5))
+    assert strong["risk"] == "DÜŞÜK" and strong["decisions"]["best_bet"]["value"] == "Maç sonucu: 1"
+    assert _decide(markets(1.3, 1.25))["risk"] == "YÜKSEK"
