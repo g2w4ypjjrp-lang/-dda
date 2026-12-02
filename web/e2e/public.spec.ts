@@ -6,7 +6,13 @@ test("ana sayfa, maç merkezi, maç detayı ve AI analizi", async ({ page }) => 
   // Sade ana sayfa: maç listesi (girişsiz de skor tahmini görünür), filtreler, diğer sayfalara bağlantı.
   await expect(page.getByRole("heading", { name: "Maçlar ve tahminler" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sadece banko" })).toBeVisible();
+  // Kart kapalı: dokununca skor ve banko / tercih açılır.
+  const reveal = page.getByRole("button", { name: "Tahmini gör" }).first();
+  await expect(reveal).toHaveAttribute("aria-expanded", "false");
+  await reveal.click();
+  await expect(page.getByRole("button", { name: "Tahmini gizle" }).first()).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByText(/^Skor tahmini \d+-\d+$/).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ayrıntılı analiz" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: /Başarı oranı/ }).first()).toBeVisible();
 
   await page.goto("/maclar");

@@ -16,7 +16,9 @@ test("maç sayfasından kupona ekle → seçimlerim → birleşik olasılık →
   // Ana sayfa: her maç bir kart — skor tahmini + banko / tercih; "Sadece banko" filtresi.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Maçlar ve tahminler" })).toBeVisible();
+  await page.getByRole("button", { name: "Tahmini gör" }).first().click();
   await expect(page.getByText(/^Skor tahmini \d+-\d+$/).first()).toBeVisible();
+  await expectAccessible(page, "ana sayfa: açılmış tahmin kartı");
   await page.getByRole("button", { name: "Sadece banko" }).click();
   await expect(page.getByRole("button", { name: "Sadece banko" })).toHaveAttribute("aria-pressed", "true");
   await expectAccessible(page, "ana sayfa: maç listesi");

@@ -421,3 +421,22 @@ Matematik olarak ikisi de doğru, ama birlikte okununca çelişkili görünüyor
 İsabet düşmedi.
 
 **Test:** `test_score_consistent_with_result_and_goals`. API 225/225, ML 51/51.
+
+
+## 15. Mobil kart: dokununca açılan tahmin (kullanıcı isteği, örnek ekran görüntüsüyle)
+
+**Kart düzeni:**
+- Üstte **lig etiketi** ve **gün/saat etiketi**.
+- Ortada iki büyük **takım arması** (yuvarlatılmış kutuda) ve aralarında **VS**.
+- Altta **"Tahmini gör"** çubuğu. Dokununca açılanlar:
+  - büyük **skor tahmini**,
+  - **BANKO / ADAY / Tercih** rozeti,
+  - **Ayrıntılı analiz** bağlantısı.
+- En altta "★ Banko maç" etiketi (kapalıyken de görünür) ve geri sayım.
+- Tahmini olmayan maçta çubuk yerine "Tahmin yok" ve nedeni yazar.
+
+**Bilinçli fark:** Örnekteki kredi ve kilit sistemi eklenmedi; tahminler herkese açık.
+
+**Erişilebilirlik:** Çubuk `aria-expanded` özellikli bir buton.
+
+**Testler:** E2E 17/17. Kartın açılması ve açık kartın erişilebilirlik taraması da test ediliyor.

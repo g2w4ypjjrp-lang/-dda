@@ -4,7 +4,7 @@
 // Liste dakikada bir kendiliğinden yenilenir. Tahmini olmayan maç nedeniyle gösterilir (uydurulmaz).
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Star } from "lucide-react";
+import { ArrowRight, ChevronDown, Clock, Eye, EyeOff, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -130,49 +130,98 @@ const PILL: Record<Kind, { label: string; cls: string }> = {
   yok: { label: "", cls: "bg-surface-3 text-text-2" },
 };
 
-function MatchCard({ r, now }: { r: Row; now: number }) {
-  const pill = PILL[r.kind];
+function Crest({ name, logo }: { name: string; logo: string | null }) {
   return (
-    <Link
-      href={`/maclar/${r.fixture_id}`}
+    <span className="grid size-[68px] place-items-center rounded-2xl border border-line bg-surface-2 shadow-sm">
+      <TeamCrest name={name} logo={logo} size={44} />
+    </span>
+  );
+}
+
+/** Maç kartı: kapalıyken takımlar + "Tahmini gör"; dokununca skor ve banko / tercih açılır. */
+function MatchCard({ r, now }: { r: Row; now: number }) {
+  const [open, setOpen] = useState(false);
+  const pill = PILL[r.kind];
+  const panel = `tahmin-${r.fixture_id}`;
+  const day = r.day === trToday() ? "Bugün" : r.day === trToday(1) ? "Yarın" : dayLabel(r.day);
+  return (
+    <article
       className={cx(
-        "mi-card group block rounded-card border bg-surface p-4 shadow-card transition-colors hover:border-gold/50",
-        r.kind === "banko" ? "border-teal/40" : "border-line",
+        "mi-card rounded-[22px] border bg-surface p-4 shadow-card",
+        r.kind === "banko" ? "border-teal/50" : "border-line",
       )}
     >
-      <div className="flex items-center justify-between gap-2 text-[11.5px] text-text-2">
-        <span className="truncate">{r.league}</span>
-        <span className="num shrink-0">{fmtTime(r.kickoff_at)} · {countdown(r.kickoff_at, now)}</span>
-      </div>
-      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-          <TeamCrest name={r.home} logo={r.home_logo} size={34} />
-          <span className="line-clamp-2 text-[13.5px] font-semibold leading-tight text-text">{r.home}</span>
-        </div>
-        <div className="text-center">
-          <span className="sr-only">{r.score ? `Skor tahmini ${r.score[0]}-${r.score[1]}` : "Skor tahmini yok"}</span>
-          {r.score ? (
-            <span aria-hidden className="num mi-neon-num text-[30px] font-extrabold leading-none tracking-tight text-text">
-              {r.score[0]}<span className="mx-1 text-text-2">-</span>{r.score[1]}
-            </span>
-          ) : (
-            <span aria-hidden className="text-[20px] font-bold text-text-2">–</span>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-          <TeamCrest name={r.away} logo={r.away_logo} size={34} />
-          <span className="line-clamp-2 text-[13.5px] font-semibold leading-tight text-text">{r.away}</span>
-        </div>
-      </div>
-      <div className="mt-3 flex items-center justify-center gap-2">
-        <span className={cx("inline-flex min-w-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold", pill.cls)}>
-          {r.kind === "banko" && <Star className="size-3.5 shrink-0" aria-hidden />}
-          {pill.label && <span>{pill.label}</span>}
-          <span className="truncate">{r.pick}</span>
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate rounded-xl bg-teal-soft px-3 py-1.5 text-[12.5px] font-medium text-teal">{r.league}</span>
+        <span className="num inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface-2 px-3 py-1.5 text-[12.5px] text-text-2">
+          <Clock className="size-3.5" aria-hidden />{day} {fmtTime(r.kickoff_at)}
         </span>
       </div>
-      {r.note && <p className="mt-2 text-center text-[12px] text-text-2">{r.note}</p>}
-    </Link>
+
+      <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+          <Crest name={r.home} logo={r.home_logo} />
+          <span className="line-clamp-2 text-[14px] font-semibold leading-tight text-text">{r.home}</span>
+        </div>
+        <span aria-hidden className="mt-5 text-[26px] font-black italic tracking-tight text-text-2/70">VS</span>
+        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+          <Crest name={r.away} logo={r.away_logo} />
+          <span className="line-clamp-2 text-[14px] font-semibold leading-tight text-text">{r.away}</span>
+        </div>
+      </div>
+
+      {r.score ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panel}
+          onClick={() => setOpen((v) => !v)}
+          className={cx(
+            "mt-4 flex w-full items-center gap-3 rounded-2xl border-l-4 px-4 py-3.5 text-left text-[14.5px] font-semibold transition-colors",
+            open ? "border border-l-4 border-line border-l-gold bg-surface-2 text-text" : "border border-gold/40 border-l-gold bg-gold-soft text-text hover:bg-surface-2",
+          )}
+        >
+          {open ? <EyeOff className="size-5 shrink-0 text-gold" aria-hidden /> : <Eye className="size-5 shrink-0 text-gold" aria-hidden />}
+          <span className="flex-1">{open ? "Tahmini gizle" : "Tahmini gör"}</span>
+          <ChevronDown className={cx("size-5 shrink-0 text-text-2 transition-transform", open && "rotate-180")} aria-hidden />
+        </button>
+      ) : (
+        <div className="mt-4 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-[13px] text-text-2">
+          <strong className="text-text">Tahmin yok.</strong> {r.note ?? r.pick}
+        </div>
+      )}
+
+      {r.score && open && (
+        <div id={panel} className="mt-3 rounded-2xl border border-line bg-surface-2 p-4 text-center">
+          <div className="text-[11.5px] font-medium uppercase tracking-[0.12em] text-text-2">Skor tahmini</div>
+          <div className="num mi-neon-num mt-1 text-[40px] font-extrabold leading-none tracking-tight text-text">
+            <span className="sr-only">Skor tahmini {r.score[0]}-{r.score[1]}</span>
+            <span aria-hidden>{r.score[0]}<span className="mx-2 text-text-2">-</span>{r.score[1]}</span>
+          </div>
+          <div className="mt-3 flex justify-center">
+            <span className={cx("inline-flex min-w-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold", pill.cls)}>
+              {r.kind === "banko" && <Star className="size-3.5 shrink-0" aria-hidden />}
+              {pill.label && <span>{pill.label}</span>}
+              <span className="truncate">{r.pick}</span>
+            </span>
+          </div>
+          <Link href={`/maclar/${r.fixture_id}`} className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-gold hover:underline">
+            Ayrıntılı analiz <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3 text-[12.5px]">
+        {r.kind === "banko" ? (
+          <span className="inline-flex items-center gap-1.5 rounded-xl bg-teal-soft px-2.5 py-1 font-semibold text-teal"><Star className="size-3.5" aria-hidden />Banko maç</span>
+        ) : r.kind === "aday" ? (
+          <span className="rounded-xl bg-amber-soft px-2.5 py-1 font-semibold text-amber">Aday</span>
+        ) : (
+          <span className="text-text-2">{r.score ? "Skor ve tercih" : ""}</span>
+        )}
+        <span className="num text-text-2">{countdown(r.kickoff_at, now)}</span>
+      </div>
+    </article>
   );
 }
 
