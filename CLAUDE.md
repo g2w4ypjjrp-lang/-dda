@@ -115,5 +115,7 @@ ve alternatif skor YOK; otomatik seçim ve kupon `coupons.engine.STRONG_PICKS` (
 yapar; zamanlayıcı 2–7 gün sonrasını 6 saatte bir tazeler (`fixtures-d2..d7`). Ana sayfa SADE (kullanıcı:
 "çok karışık"): başlık + `MatchBoard` (`components/upcoming.tsx`; kart: skor + banko/aday/tercih, filtre Tümü/Bugün/Yarın/
 Sadece banko; API `upcoming.skipped`) + 3 bağlantı. Skor ve MS bankosu HERKESE açık (`FREE_DECISION_KEYS`); banko zorlanmaz.
+Karar sürümü 5: skor kartın MS / 2.5 / KG kararlarıyla UYUMLU en olası skor (`_consistent_score`; MS 1 + 1-1 çelişkisi);
+İY skoru İY kararına uyar ve maç skorunu geçmez. Gerçek veride isabet düşmedi (124 → 130 / 1.151).
 
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.
