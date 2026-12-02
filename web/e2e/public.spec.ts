@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 
 test("ana sayfa, maç merkezi, maç detayı ve AI analizi", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("olasılıklarla");
-  await expect(page.getByRole("heading", { name: "Günün maçları" })).toBeVisible();
-  // Gerçek sonuçlanmış tahmin yokken performans uydurulmaz.
-  await expect(page.getByText("Henüz sonuçlanmış tahmin yok")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("skor ve banko");
+  // Sade ana sayfa: maç listesi (girişsiz de skor tahmini görünür), filtreler, diğer sayfalara bağlantı.
+  await expect(page.getByRole("heading", { name: "Maçlar ve tahminler" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sadece banko" })).toBeVisible();
+  await expect(page.getByText(/^Skor tahmini \d+-\d+$/).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Başarı oranı/ }).first()).toBeVisible();
 
   await page.goto("/maclar");
   await expect(page.getByRole("heading", { name: "Maçlar ve analizler" })).toBeVisible();

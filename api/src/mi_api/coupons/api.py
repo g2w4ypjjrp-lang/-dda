@@ -495,6 +495,17 @@ def _check_plan(access: Any, body: SaveBody) -> None:
 BASIC_CODES = frozenset({"1x2", "double_chance"})
 MARKET_PLAN_CODES = BASIC_CODES | {"total", "btts"}
 FAVOURITE = {"home": "1", "draw": "X", "away": "2"}
+# Paketsiz kullanıcıya da açık karar özeti: skor, maç sonucu, banko/aday (yalnız MS), karar.
+FREE_DECISION_KEYS = (
+    "play",
+    "verdict",
+    "risk",
+    "candidate",
+    "banko",
+    "result",
+    "score",
+    "best_bet",
+)
 
 
 def _upcoming_item(c: Candidate, codes: frozenset[str]) -> dict[str, Any] | None:
@@ -545,8 +556,9 @@ def create_coupons_router() -> APIRouter:
         full = access.allows("predictions.markets")
         codes = MARKET_PLAN_CODES if full else BASIC_CODES
         items = [i for c in candidates if (i := _upcoming_item(c, codes)) is not None]
-        if full and items:
-            # A–Z protokolü kararları (yüzdesiz karar kartı özeti).
+        if items:
+            # A–Z protokolü kararları (yüzdesiz özet). Skor ve maç sonucu bankosu herkese açık
+            # (ana sayfa: her maça skor + banko); KG, gol çizgileri, yarılar paket hakkıyla.
             from mi_api.predictions.api import decision_for
 
             ids = [i["prediction_id"] for i in items[:limit]]
@@ -562,13 +574,19 @@ def create_coupons_router() -> APIRouter:
             for i in items[:limit]:
                 d = by_id.get(i["prediction_id"])
                 if d is not None:
-                    i["decision"] = {
+                    dec = {
                         "play": d["play"],
                         "verdict": d["verdict"],
                         "risk": d["risk"],
                         "candidate": (d.get("candidate") or {}).get("value"),
                         **{k: d["decisions"][k]["value"] for k in d["decisions"]},
                     }
+                    if not full:
+                        best = d["decisions"]["best_bet"]
+                        dec = {k: dec[k] for k in FREE_DECISION_KEYS}
+                        if best.get("market") not in codes:
+                            dec["best_bet"] = "ELE"  # 2.5 / KG tercihi paket hakkıyla
+                    i["decision"] = dec
         skipped = await _skipped(
             db, start=start, end=start + timedelta(days=days), now=now, limit=limit
         )

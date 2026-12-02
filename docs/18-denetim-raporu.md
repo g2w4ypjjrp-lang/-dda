@@ -369,3 +369,23 @@ Sunucu tarafı (`GET /v1/predictions/upcoming`):
 Testler:
 - `test_upcoming_strongest_picks_respect_plan`
 - E2E `basket.spec.ts` (tablo ve erişilebilirlik)
+
+
+## 13. Sade ana sayfa; skor ve banko herkese açık (kullanıcı isteği: "skor vermiyor, çok karışık")
+
+**Neden skor görünmüyordu?** Skor ve banko yalnızca PRO paketlilere gösteriliyordu. Yönetici hesabı da dahil, girişsiz ya da PRO'suz bakan herkes skor yerine "PRO paket" görüyordu.
+
+**Değişiklikler:**
+- **Herkese açık bilgiler:** skor tahmini, maç sonucu, banko/aday (yalnız MS) ve karar artık giriş ya da paket gerektirmez (`/v1/predictions/upcoming`, `FREE_DECISION_KEYS`).
+- **Paketli kalanlar:** KG, gol çizgileri, ilk ve ikinci yarı, kupon ve ayrıntılı analiz. 2.5 ya da KG'den gelen "en güçlü tercih" paketsiz kullanıcıya gösterilmez.
+- **Ana sayfa sadeleştirildi:**
+  - Kaldırılanlar: büyük tanıtım alanı, istatistik kartı, sekmeler, "günün maçları", ilkeler, paketler, SSS.
+  - Kalanlar: kısa başlık, veri durumu, **maç listesi** ve üç bağlantı (kupon, tüm maçlar, başarı oranı).
+- **Maç kartı:**
+  - Lig, saat ve geri sayım.
+  - İki takım armasıyla, ortada büyük skor.
+  - Altında rozet: **BANKO · MS 1**, **ADAY**, **Tercih**, "Net tercih yok" ya da "Tahmin yok" ve nedeni.
+- **Filtreler:** Tümü / Bugün / Yarın / Sadece banko; gün başlıkları.
+- **Telefon görünümü:** başlık küçük, açıklama gizli, takım adları armanın altında iki satıra kadar.
+
+**Testler:** API 224/224; E2E 17/17 (temiz demo veritabanı, gönderilen Windows derlemesi).

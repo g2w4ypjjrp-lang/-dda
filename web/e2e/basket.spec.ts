@@ -13,14 +13,14 @@ test("maç sayfasından kupona ekle → seçimlerim → birleşik olasılık →
   grantPlan(email, "PRO");
   expect((await page.request.post("/v1/auth/login", { data: { email, password: PASSWORD }, headers: { Origin: origin } })).status()).toBe(200);
 
-  // Ana sayfa "Tüm maçlar": her maç tek satır — skor tahmini + banko / tercih (PRO).
+  // Ana sayfa: her maç bir kart — skor tahmini + banko / tercih; "Sadece banko" filtresi.
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Tüm maçlar" })).toHaveAttribute("aria-selected", "true");
-  const table = page.getByRole("table");
-  await expect(table.getByRole("columnheader", { name: "Skor" })).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "Banko / tercih" })).toBeVisible();
-  await expect(table.locator("tbody tr td").filter({ hasText: /^\d+-\d+$/ }).first()).toBeVisible();
-  await expectAccessible(page, "ana sayfa: tüm maçlar tablosu");
+  await expect(page.getByRole("heading", { name: "Maçlar ve tahminler" })).toBeVisible();
+  await expect(page.getByText(/^Skor tahmini \d+-\d+$/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Sadece banko" }).click();
+  await expect(page.getByRole("button", { name: "Sadece banko" })).toHaveAttribute("aria-pressed", "true");
+  await expectAccessible(page, "ana sayfa: maç listesi");
+  await page.getByRole("button", { name: "Tümü" }).click();
 
   // Yayımlanmış tahmini olan, başlamamış bir maç bul (demo verisi).
   let fixtureId: number | null = null;

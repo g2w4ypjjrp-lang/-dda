@@ -26,7 +26,7 @@ test("kullanıcı tasarım seçer: kabuk ve yerleşim değişir, varsayılana d�
   await expect(page.locator("html")).toHaveAttribute("data-shell", "terminal");
   await page.goto("/");
   await expect(page.getByLabel("Veri durumu").getByText("KAYNAK")).toBeVisible(); // terminal durum şeridi
-  await expect(page.getByText("Günün tahtası · 1X2 model olasılıkları")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Maçlar ve tahminler" })).toBeVisible(); // sade ana sayfa her tasarımda
 
   await page.goto("/panel");
   await page.getByRole("radio", { name: "Editorial Sports" }).click();

@@ -326,7 +326,14 @@ async def test_upcoming_strongest_picks_respect_plan(
         assert d["today"] == "2026-11-20" and d["next_match_day"] == "2026-11-20"
         assert d["markets"] == ["1x2", "double_chance"] and d["total"] == 4
         for item in d["items"]:
-            assert "decision" not in item  # anonim: karar kartı yok
+            # Anonim: skor + maç sonucu bankosu açık; KG, gol çizgileri, yarılar kilitli.
+            assert set(item["decision"]) == {
+                "play", "verdict", "risk", "candidate", "banko", "result", "score", "best_bet",
+            }  # fmt: skip
+            assert "-" in item["decision"]["score"]
+            assert item["decision"]["best_bet"] == "ELE" or item["decision"]["best_bet"].startswith(
+                "Maç sonucu"
+            )
             assert item["pick"]["market"] in ("1x2", "double_chance")
             # En olası seçim, favoriden (1X2) daha düşük olamaz: çifte şans onu kapsar.
             assert item["pick"]["probability"] >= item["favourite"]["probability"] - 1e-9
