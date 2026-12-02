@@ -192,6 +192,8 @@ def main(argv: list[str] | None = None) -> None:
     fsync.add_argument("--fixture-id", type=int)
     fsync.add_argument("--competition-id", type=int)
     fsync.add_argument("--season", type=int)
+    csvp = sub.add_parser("csv-import", help="football-data.co.uk CSV (ikinci kaynak) içe aktar")
+    csvp.add_argument("--fixtures-only", action="store_true", help="Yalnızca yaklaşan maçlar")
     bk = sub.add_parser("backup", help="Veritabanı yedeği al ve doğrula")
     bk.add_argument("--no-verify", action="store_true")
     bv = sub.add_parser(
@@ -241,6 +243,13 @@ def main(argv: list[str] | None = None) -> None:
             print("Şimdi MI_SECRET_KEK'i yeni değerle güncelleyin ve API/işçiyi yeniden başlatın.")
     elif args.command in ("backup", "backup-verify", "restore"):
         _backup_command(settings, args)
+    elif args.command == "csv-import":
+        from mi_api.jobs import run_csv
+
+        out = aio.run(run_csv(results=not args.fixtures_only))
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        if out.get("errors"):
+            print("Uyarı: bazı dosyalar alınamadı (yukarıda).")
     elif args.command == "football-sync":
         from mi_api.jobs import run_job
         from mi_api.logs import configure_logging

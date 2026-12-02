@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     # Canlı skor ve maç öncesi ayrıntı (kadro/istatistik) işleri. Kapalıyken yalnızca fikstür,
     # sonuç ve puan durumu çekilir (tahmin için yeterli; ücretsiz paketin istek hakkını korur).
     football_live_enabled: bool = True
+    # İkinci ücretsiz kaynak: football-data.co.uk CSV (football/csv_source.py). Virgülle lig kodları
+    # (ör. "T1,E2,D2"); boş = kapalı. Birincil sağlayıcıdaki liglerle çakışmayanlar seçilir.
+    football_csv_leagues: str = ""
 
     # Faz 6: ödeme. "none": satış kapalı. "simulator" yalnızca development/test. PayTR/iyzico test
     # modunda başlar; canlı ödeme yalnızca payments_live_allowed (M-G5 onayı) açıkken.

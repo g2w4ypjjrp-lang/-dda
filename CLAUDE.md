@@ -121,5 +121,8 @@ Yarı seçimleri (`decision.half_extras` → `extras`, kartta "Yarı seçimleri"
 yüzdesiz sıklık. 2Y sonucu bilerek yok (gerçek veride aşırı emin). "Yüksek oran + kesin" vaat edilmez.
 KG filtresi ("KG Var", KG kararı herkese açık). Az maç = football-data.org ücretsiz (12 yarışma); API-Football uyarlayıcısı
 hazır (~1.100 lig) — geçiş M-G1 kullanıcı kararı + anahtar + lig beyaz listesi (tüm ligler değil: lig başına eğitim, 6 GB).
+İkinci ücretsiz kaynak (kullanıcı onayı): `football/csv_source.py` (football-data.co.uk CSV, sağlayıcı `football_data_co_uk`),
+birincilde OLMAYAN ligler (`MI_FOOTBALL_CSV_LEAGUES`; Süper Lig vb.), ortak `FootballStore`; işler `csv-fixtures`/`csv-results`,
+`mi-admin csv-import`; bayatlık kaynağa göre (`quality.FILE_SOURCE_STALE`). Rapor §19.
 
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

@@ -19,15 +19,22 @@ from mi_api.football.providers.base import Capability
 LIVE_STALE = timedelta(minutes=3)
 NEAR_STALE = timedelta(hours=1)  # 24 saat içinde başlayacak maç
 FAR_STALE = timedelta(hours=24)
+# Dosya tabanlı kaynak (football-data.co.uk): yaklaşan maç bilgisi saatlik dosyadan gelir ve
+# sık değişmez; "1 saatten eski = bayat" kuralı bu kaynakta maçları gereksiz çekimser bırakır.
+FILE_SOURCE_STALE = {"football_data_co_uk": timedelta(hours=30)}
 
 
-def stale_after(status: str, kickoff_at: datetime, now: datetime) -> timedelta | None:
+def stale_after(
+    status: str, kickoff_at: datetime, now: datetime, provider: str | None = None
+) -> timedelta | None:
     """Bu durumdaki maç verisi ne kadar süre sonra bayat sayılır? (None: kesinleşmiş, bayatlamaz)"""
     if status in ("live", "halftime"):
         return LIVE_STALE
     if status in ("scheduled", "tbd"):
         if kickoff_at <= now:  # başlama saati geçti ama hâlâ "başlamadı" görünüyor
             return LIVE_STALE
+        if provider in FILE_SOURCE_STALE:
+            return FILE_SOURCE_STALE[provider]
         return NEAR_STALE if kickoff_at - now <= timedelta(hours=24) else FAR_STALE
     if status in ("postponed", "suspended"):
         return FAR_STALE
@@ -35,10 +42,14 @@ def stale_after(status: str, kickoff_at: datetime, now: datetime) -> timedelta |
 
 
 def freshness(
-    status: str, kickoff_at: datetime, fetched_at: datetime, now: datetime
+    status: str,
+    kickoff_at: datetime,
+    fetched_at: datetime,
+    now: datetime,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     age = now - fetched_at
-    limit = stale_after(status, kickoff_at, now)
+    limit = stale_after(status, kickoff_at, now, provider)
     return {
         "fetched_at": fetched_at.isoformat(),
         "age_s": max(0, int(age.total_seconds())),

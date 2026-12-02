@@ -124,6 +124,9 @@ Serie A, Dünya Kupası ve Avrupa Şampiyonası.
 
 Bilmeniz gerekenler:
 - **Süper Lig ücretsiz pakette yok.**
+- **İkinci ücretsiz kaynak (football-data.co.uk, anahtarsız):** Süper Lig, İngiltere alt ligleri, Almanya 2, İtalya B, İspanya 2,
+  Fransa 2, Belçika, Yunanistan, İskoçya ve bazı Avrupa/Amerika ligleri. `futbol.ps1 tahmin-hazirla` kendisi ekler
+  (`MI_FOOTBALL_CSV_LEAGUES`). Sonuçlar 1–3 gün gecikmeli gelir; canlı skor yok.
 - Canlı skor takibi kapalıdır; yalnızca fikstür, sonuç ve puan durumu çekilir. Tahmin için bu yeterlidir.
 - Ücretsiz paket ticari kullanım için değildir. Paket satışına (M-G5) geçmeden önce ücretli pakete geçin.
 

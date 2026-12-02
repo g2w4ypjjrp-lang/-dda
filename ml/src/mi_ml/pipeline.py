@@ -195,9 +195,13 @@ def predict_scope(
         return []
     context = {
         t.fixture.id: {
-            "stale": freshness(t.fixture.status, t.fixture.kickoff_at, t.fixture.fetched_at, now)[
-                "stale"
-            ],
+            "stale": freshness(
+                t.fixture.status,
+                t.fixture.kickoff_at,
+                t.fixture.fetched_at,
+                now,
+                t.fixture.provider,
+            )["stale"],
             "has_lineups": t.has_lineups,
             "fetched_at": t.fixture.fetched_at.isoformat(),
         }

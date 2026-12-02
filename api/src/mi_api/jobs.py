@@ -40,6 +40,37 @@ async def run_job(
             await redis.aclose()
 
 
+async def run_csv(*, results: bool) -> dict[str, Any]:
+    """football-data.co.uk CSV içe aktarma (ikinci kaynak).
+
+    ``results=False``: yalnızca yaklaşan maçlar."""
+    import httpx
+
+    from mi_api.football.csv_source import import_all
+
+    settings = Settings()
+    leagues = [c.strip().upper() for c in settings.football_csv_leagues.split(",") if c.strip()]
+    if not leagues:
+        return {"skipped": "MI_FOOTBALL_CSV_LEAGUES boş"}
+    db = Database(settings.database_url.get_secret_value(), pool_size=1)
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as http:
+
+            async def fetch(url: str) -> bytes:
+                r = await http.get(
+                    url, headers={"User-Agent": "match-intelligence/1.0 (csv import)"}
+                )
+                r.raise_for_status()
+                return r.content
+
+            async with db.session() as s:  # bitince kendiliğinden commit
+                return await import_all(
+                    s, fetch, datetime.now(UTC), leagues=leagues, results=results
+                )
+    finally:
+        await db.close()
+
+
 async def settle_coupons() -> dict[str, int]:
     from mi_api.coupons.api import settle_coupons as settle
 

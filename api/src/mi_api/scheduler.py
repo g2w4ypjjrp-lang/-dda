@@ -79,6 +79,15 @@ def build_jobs(settings: Settings) -> list[Job]:
             ),
             Job("standings", _football("standings_active", {}), every=timedelta(hours=6)),
         ]  # fmt: skip
+        if settings.football_csv_leagues.strip():
+            # İkinci kaynak (football-data.co.uk): yaklaşan maçlar saatte bir (küçük dosyalar),
+            # sonuçlar 12 saatte bir. Açılışta birincil işlerden sonra başlar.
+            out += [
+                Job("csv-fixtures", lambda: jobs.run_csv(results=False), every=timedelta(hours=1),
+                    not_before=datetime.now(UTC) + timedelta(minutes=3)),
+                Job("csv-results", lambda: jobs.run_csv(results=True), every=timedelta(hours=12),
+                    not_before=datetime.now(UTC) + timedelta(minutes=20)),
+            ]  # fmt: skip
         if settings.football_live_enabled:
             out += [
                 Job("live", _football("live", {}), every=timedelta(seconds=60)),

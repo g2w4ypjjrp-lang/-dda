@@ -106,6 +106,9 @@ switch ($Komut) {
         Env-Ekle 'MI_FOOTBALL_LIVE_ENABLED' 'false'
         Env-Ekle 'MI_FOOTBALL_DAILY_BUDGET' '2000'
         Env-Ekle 'MI_FOOTBALL_MINUTE_BUDGET' '8'
+        # İkinci ücretsiz kaynak (football-data.co.uk): birincil kaynakta olmayan ligler (Süper Lig, alt ligler…).
+        # Listeyi futbol.env'de değiştirebilirsiniz; boş bırakırsanız kapanır.
+        Env-Ekle 'MI_FOOTBALL_CSV_LEAGUES' 'T1,E2,E3,SC0,SC1,D2,I2,SP2,F2,B1,G1,ARG,AUT,DNK,SWZ,POL,NOR,SWE,MEX,USA,JPN'
 
         # 2) Tahmin motoru (ayrı Python ortamı, ~300 MB).
         Yaz 'Tahmin motoru kuruluyor (ilk seferde birkaç dakika)'
@@ -130,12 +133,17 @@ switch ($Komut) {
                 Start-Sleep $bekle
             }
         }
+        if (-not $SadeceEgit -and (Env-Deger 'MI_FOOTBALL_CSV_LEAGUES')) {
+            Yaz 'İkinci kaynak içe aktarılıyor (football-data.co.uk: Süper Lig ve diğer ligler, birkaç dakika)'
+            Mi-Admin csv-import | Select-Object -Last 30 | Out-Host
+        }
         Sql-Dosya 'futbol' (Env-Deger 'FUTBOL_DB_PASSWORD') "UPDATE football_competitions SET is_active = true WHERE provider = '$saglayici';"
-        $ligler = @(Sql-Satirlar "SELECT id || '|' || name FROM football_competitions WHERE provider = '$saglayici' ORDER BY id")
+        $ligler = @(Sql-Satirlar ("SELECT id || '|' || name || '|' || provider FROM football_competitions WHERE provider = '$saglayici' " +
+            "OR (provider = 'football_data_co_uk' AND is_active) ORDER BY id"))
         if (-not $ligler) { Dur 'Hiç lig gelmedi. Anahtarı ve günlüğü kontrol edin: futbol.ps1 loglar api' }
         if ($Lig) {
             # -Lig: yalnızca adı eşleşen lig(ler) (ör. -Lig "Champions"); diğerlerine dokunulmaz.
-            $ligler = @($ligler | Where-Object { $_.Split('|', 2)[1] -like "*$Lig*" })
+            $ligler = @($ligler | Where-Object { $_.Split('|')[1] -like "*$Lig*" })
             if (-not $ligler) { Dur "'$Lig' adında lig yok. Lig adları için: futbol.ps1 model-durum" }
         }
         Yaz ("Takip edilen ligler: " + (($ligler | ForEach-Object { $_.Split('|')[1] }) -join ', '))
@@ -145,7 +153,8 @@ switch ($Komut) {
         $buSezon = $simdi.Year; if ($simdi.Month -lt 7) { $buSezon-- }
         foreach ($satir in $ligler) {
             if ($SadeceEgit) { break }
-            $id, $ad = $satir.Split('|', 2)
+            $id, $ad, $kaynak = $satir.Split('|', 3)
+            if ($kaynak -eq 'football_data_co_uk') { continue }   # CSV kaynağı geçmişi içe aktarmada zaten getirdi
             foreach ($y in ($buSezon - $Sezon + 1)..$buSezon) {
                 Yaz "$ad — $y sezonu"
                 Mi-Admin football-sync season_backfill --competition-id $id --season $y | Select-Object -Last 2 | Out-Host
@@ -156,7 +165,7 @@ switch ($Komut) {
         # 6) Lig başına model eğitimi (düşük öncelik; ilk model kendiliğinden şampiyon olur).
         $sonuc = @()
         foreach ($satir in $ligler) {
-            $id, $ad = $satir.Split('|', 2)
+            $id, $ad, $kaynak = $satir.Split('|', 3)
             Yaz "Model eğitiliyor: $ad (birkaç dakika sürebilir)"
             $kod = Dusuk-Oncelikle $MlPy @('-m', 'mi_ml.cli', 'train', '--competition-id', "$id", '--trials', "$Deneme")
             if ($kod -eq 0) { $sonuc += "${ad}: eğitildi" } else { $sonuc += "${ad}: eğitilemedi (çıkış kodu $kod; ayrıntı yukarıda)" }

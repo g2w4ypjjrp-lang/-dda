@@ -126,7 +126,7 @@ def fixture_view(
             "provider_label": PROVIDER_LABELS.get(fx.provider, fx.provider),
             "source_updated_at": _iso(fx.source_updated_at),
         },
-        "freshness": freshness(fx.status, fx.kickoff_at, fx.fetched_at, now),
+        "freshness": freshness(fx.status, fx.kickoff_at, fx.fetched_at, now, fx.provider),
     }
 
 

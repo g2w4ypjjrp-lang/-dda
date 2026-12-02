@@ -521,3 +521,46 @@ Matematik olarak ikisi de doğru, ama birlikte okununca çelişkili görünüyor
 - Model eğitimi ve sınav: haftalık.
 
 **Testler:** API 226/226, E2E 17/17.
+
+
+## 19. İki ücretsiz kaynak birlikte: football-data.org + football-data.co.uk (kullanıcı: "şuanki ve 2'yi birleştirebiliyor muyuz")
+
+**Yapı:**
+
+| Kaynak | Ligler | Güncelleme |
+|---|---|---|
+| football-data.org (mevcut) | 12 büyük lig ve kupa | bugün 10 dakikada bir, yarın saatlik, 2–7 gün sonrası 6 saatte bir |
+| football-data.co.uk (yeni, anahtarsız CSV) | Birincil kaynakta **olmayan** ligler (aşağıdaki liste) | yaklaşan maçlar saatlik, sonuçlar 12 saatte bir |
+
+Yeni kaynağın varsayılan ligleri:
+- **Ana ligler:** Süper Lig (T1), League One/Two (E2/E3), İskoçya Premiership/Championship (SC0/SC1), 2. Bundesliga (D2), Serie B (I2), LaLiga 2 (SP2), Ligue 2 (F2), Belçika (B1), Yunanistan (G1).
+- **Ek ligler:** Arjantin, Avusturya, Danimarka, İsviçre, Polonya, Norveç, İsveç, Meksika, ABD, Japonya.
+
+Çakışan ligler (Premier League, Bundesliga, Brezilya…) yeni kaynaktan alınmaz; aynı lig iki kez görünmez.
+
+**Kod:**
+- `football/csv_source.py`: CSV satırları ortak `FixtureData` biçimine çevrilir ve mevcut `FootballStore` ile saklanır. Böylece tahmin, eğitim, sonuçlandırma, inceleme ve hafıza iki kaynakta aynı çalışır.
+- Saatler İngiltere saatinden UTC'ye çevrilir.
+- Bir dosya alınamazsa diğerleri devam eder.
+- Kaynakta tarihi değişen maç 4 gün sonra "ertelendi" sayılır.
+- Bayatlık kuralı kaynağa göre: dosya kaynağında yaklaşan maç bilgisi 30 saate kadar güncel sayılır. Yoksa "1 saatten eski" kuralı bu kaynakta maçları gereksiz çekimser bırakırdı.
+
+**Ayarlar ve komutlar:**
+- Ayar: `MI_FOOTBALL_CSV_LEAGUES` (boş = kapalı).
+- Komut: `mi-admin csv-import [--fixtures-only]`.
+- Zamanlayıcı işleri: `csv-fixtures` (saatlik), `csv-results` (12 saatte bir).
+- Windows: `futbol.ps1 tahmin-hazirla` ayarı ekler, içe aktarır ve yeni ligler için model eğitir.
+
+**Gerçek veriyle deneme (2026-12-02):**
+- 4 lig 32 saniyede içe aktarıldı: Süper Lig 1.145, 2. Bundesliga 1.035, Arjantin 2.760, İskoçya 779 maç. Veriler 30.11.2026'ya kadar güncel.
+- Süper Lig modeli eğitildi: görülmemiş 211 maçta 1X2 isabeti %57, log loss 0,987.
+- İskoçya'nın yaklaşan 6 maçının 5'ine tahmin yazıldı.
+
+**Sınırlar:**
+- Sonuçlar kaynakta haftada birkaç kez güncellenir; karneye işlenme 1–3 gün gecikebilir.
+- Canlı skor yok.
+- Yaklaşan maç listesi kaynakta hafta içi güncellenir. Süper Lig hafta sonu maçları genelde Cuma günü gelir.
+- Ek liglerde ilk yarı skoru yok, bu yüzden yarı tahminleri verilmez.
+- **Kullanım şartı:** sitede indirme yasağı yok, yalnızca doğruluk garantisi verilmediği yazıyor. Ücretli paket satışında ticari kullanım için kaynak sahibinden izin istenmesi önerilir (M-G4).
+
+**Testler:** `test_csv_source.py` (7 test); API 233/233, ML 51/51.
