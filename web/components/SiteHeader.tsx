@@ -52,7 +52,7 @@ function NavLinks({ vertical = false, onNavigate }: { vertical?: boolean; onNavi
 }
 
 function Account({ stacked = false }: { stacked?: boolean }) {
-  const { data: me } = useMe();
+  const { data: me, isPending } = useMe();
   return (
     <div className={cx("flex items-center gap-2", stacked && "flex-col items-stretch")}>
       {me?.staff_roles.length ? (
@@ -61,7 +61,9 @@ function Account({ stacked = false }: { stacked?: boolean }) {
         </Link>
       ) : null}
       <NotificationBell />
-      {me ? (
+      {me === undefined && isPending ? (
+        <span aria-hidden className="h-9 w-24 animate-pulse rounded-ctl bg-surface-2" />
+      ) : me ? (
         <Link href="/panel" className="inline-flex h-9 items-center gap-2 rounded-ctl border border-line-strong bg-surface-2 px-3 text-[13px] font-medium text-text hover:bg-surface-3">
           <LayoutDashboard className="size-4 text-gold" aria-hidden />
           <span className="max-w-[120px] truncate">{me.display_name}</span>

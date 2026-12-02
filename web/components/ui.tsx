@@ -229,3 +229,14 @@ export function TeamCrest({ name, logo, size = 28 }: { name: string; logo?: stri
     </span>
   );
 }
+
+/** Oturum bilgisi alınamadı (sunucu geçici olarak yanıt vermiyor): "giriş yapın" DEĞİL — oturum
+ * sunucuda duruyor; yeniden denemek yeterli. */
+export function SessionError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <Card>
+      <ErrorState error={error} onRetry={onRetry} />
+      <p className="px-5 pb-4 text-[12.5px] text-text-2">Oturumunuz kapanmadı; sunucu birkaç saniyeliğine yanıt vermedi. Yeniden deneyin.</p>
+    </Card>
+  );
+}

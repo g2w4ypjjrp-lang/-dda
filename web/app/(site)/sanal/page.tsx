@@ -8,7 +8,7 @@ import { Area, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Too
 
 import { useLayout } from "@/components/design";
 
-import { Badge, Button, Card, CardHeader, Empty, ErrorState, FormError, Notice, Skeleton, Stat } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, Empty, ErrorState, FormError, Notice, SessionError, Skeleton, Stat } from "@/components/ui";
 import { ApiError, api, post, put } from "@/lib/api";
 import { fmtDateTime, pct, sb } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
@@ -94,7 +94,7 @@ function SettingsCard({ account }: { account: Account }) {
 
 export default function VirtualPortfolio() {
   const layout = useLayout();
-  const { data: me, isLoading: meLoading } = useMe();
+  const { data: me, isLoading: meLoading, error: meError, refetch: meRetry } = useMe();
   const qc = useQueryClient();
   const account = useQuery({
     queryKey: ["virtual", "account"],
@@ -122,7 +122,7 @@ export default function VirtualPortfolio() {
         tutarı artırmak risk yönetiminde hatadır — bu yüzden riski artıran ayarlar ertesi gün geçerli olur.
       </p>
 
-      {meLoading || (me && account.isLoading) ? <Skeleton className="mt-6 h-48" /> : !me ? (
+      {meLoading || (me && account.isLoading) ? <Skeleton className="mt-6 h-48" /> : meError && !me ? <div className="mt-6"><SessionError error={meError} onRetry={() => meRetry()} /></div> : !me ? (
         <Card className="mt-6"><Empty title="Sanal portföy için giriş yapın"><Link href="/giris?next=/sanal" className="text-gold hover:underline">Giriş yapın</Link></Empty></Card>
       ) : account.isError ? (
         <Card className="mt-6"><ErrorState error={account.error} onRetry={() => account.refetch()} /></Card>

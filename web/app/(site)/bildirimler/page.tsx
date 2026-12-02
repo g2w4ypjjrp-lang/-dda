@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { useMarkRead, useNotifications } from "@/components/engage";
-import { Badge, Button, Card, CardHeader, Empty, FormError, Skeleton, cx } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, Empty, FormError, SessionError, Skeleton, cx } from "@/components/ui";
 import { api, put } from "@/lib/api";
 import { ago, fmtDateTime } from "@/lib/format";
 import { useMe } from "@/lib/hooks";
@@ -17,7 +17,7 @@ const CAT: Record<string, string> = { system: "Duyuru", match: "Maç", result: "
 
 export default function NotificationsPage() {
   const router = useRouter();
-  const { data: me, isLoading } = useMe();
+  const { data: me, isLoading, error: meError, refetch: meRetry } = useMe();
   const qc = useQueryClient();
   const list = useNotifications(!!me, 100);
   const read = useMarkRead();
@@ -27,6 +27,7 @@ export default function NotificationsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications", "prefs"] }),
   });
   useEffect(() => { if (!isLoading && me === null) router.replace("/giris?next=/bildirimler"); }, [isLoading, me, router]);
+  if (meError && !me) return <div className="py-8"><SessionError error={meError} onRetry={() => meRetry()} /></div>;
   if (isLoading || !me) return <div className="py-8"><Skeleton className="h-64" /></div>;
   return (
     <div className="py-8">

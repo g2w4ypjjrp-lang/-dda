@@ -147,17 +147,23 @@ function MatchCard({ r, now }: { r: Row; now: number }) {
   const pill = PILL[r.kind];
   const panel = `tahmin-${r.fixture_id}`;
   const day = r.day === trToday() ? "Bugün" : r.day === trToday(1) ? "Yarın" : dayLabel(r.day);
+  const mins = (new Date(r.kickoff_at).getTime() - now) / 60_000;
+  const soon = mins > 0 && mins <= 120;
   return (
     <article
       className={cx(
-        "mi-card rounded-[22px] border bg-surface p-4 shadow-card",
-        r.kind === "banko" ? "border-teal/50" : "border-line",
+        "mi-card rise relative overflow-hidden rounded-[22px] border bg-surface p-4 shadow-card",
+        r.kind === "banko" ? "mi-banko-glow border-teal/60" : "border-line",
       )}
     >
+      {r.kind === "banko" && (
+        <span className="absolute -right-9 top-3 rotate-45 bg-teal px-10 py-0.5 text-[10.5px] font-bold tracking-[0.12em] text-bg">BANKO</span>
+      )}
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate rounded-xl bg-teal-soft px-3 py-1.5 text-[12.5px] font-medium text-teal">{r.league}</span>
-        <span className="num inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface-2 px-3 py-1.5 text-[12.5px] text-text-2">
-          <Clock className="size-3.5" aria-hidden />{day} {fmtTime(r.kickoff_at)}
+        <span className={cx("num inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12.5px]", soon ? "border-red/40 bg-red-soft font-semibold text-text" : "border-line bg-surface-2 text-text-2", r.kind === "banko" && "mr-7")}>
+          {soon ? <span aria-hidden className="live-dot size-2 rounded-full bg-red" /> : <Clock className="size-3.5" aria-hidden />}
+          {soon ? "Yakında" : day} {fmtTime(r.kickoff_at)}
         </span>
       </div>
 
@@ -181,7 +187,7 @@ function MatchCard({ r, now }: { r: Row; now: number }) {
           onClick={() => setOpen((v) => !v)}
           className={cx(
             "mt-4 flex w-full items-center gap-3 rounded-2xl border-l-4 px-4 py-3.5 text-left text-[14.5px] font-semibold transition-colors",
-            open ? "border border-l-4 border-line border-l-gold bg-surface-2 text-text" : "border border-gold/40 border-l-gold bg-gold-soft text-text hover:bg-surface-2",
+            open ? "border border-l-4 border-line border-l-gold bg-surface-2 text-text" : "mi-reveal border border-gold/40 border-l-gold bg-gold-soft text-text hover:bg-surface-2",
           )}
         >
           {open ? <EyeOff className="size-5 shrink-0 text-gold" aria-hidden /> : <Eye className="size-5 shrink-0 text-gold" aria-hidden />}
@@ -195,7 +201,7 @@ function MatchCard({ r, now }: { r: Row; now: number }) {
       )}
 
       {r.score && open && (
-        <div id={panel} className="mt-3 rounded-2xl border border-line bg-surface-2 p-4 text-center">
+        <div id={panel} className="rise mt-3 rounded-2xl border border-line bg-surface-2 p-4 text-center">
           <div className="text-[11.5px] font-medium uppercase tracking-[0.12em] text-text-2">Skor tahmini</div>
           <div className="num mi-neon-num mt-1 text-[40px] font-extrabold leading-none tracking-tight text-text">
             <span className="sr-only">Skor tahmini {r.score[0]}-{r.score[1]}</span>
@@ -271,20 +277,27 @@ export function MatchBoard() {
 
   return (
     <section aria-labelledby="mac-listesi">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 id="mac-listesi" className="text-[19px] font-semibold tracking-tight sm:text-[22px]">Maçlar ve tahminler</h2>
-          {d && (
-            <p className="mt-0.5 text-[13px] text-text-2">
-              {all.length} maç · <strong className="text-teal">{bankos} banko</strong> · önümüzdeki 7 gün
-            </p>
-          )}
+      <h2 id="mac-listesi" className="text-[19px] font-semibold tracking-tight sm:text-[22px]">Maçlar ve tahminler</h2>
+      {d && (
+        <div className="mi-hero-band mt-3 grid grid-cols-3 overflow-hidden rounded-2xl border border-line text-center shadow-card">
+          {[
+            { v: all.filter((r) => r.day === today).length, l: "Bugün maç" },
+            { v: all.length, l: "7 günde maç" },
+            { v: bankos, l: "Banko", hl: true },
+          ].map((x) => (
+            <div key={x.l} className="px-2 py-3">
+              <div className={cx("num text-[24px] font-extrabold leading-none", x.hl ? "text-teal" : "text-text")}>{x.v}</div>
+              <div className="mt-1 text-[11.5px] font-medium text-text-2">{x.l}</div>
+            </div>
+          ))}
         </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtre">
+      )}
+      <div className="sticky top-16 z-20 -mx-4 mt-3 mb-4 bg-bg/90 px-4 py-2 backdrop-blur md:static md:mx-0 md:bg-transparent md:px-0 md:backdrop-blur-none">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto" role="group" aria-label="Filtre">
           {FILTERS.map((f) => (
             <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}
-              className={cx("h-9 rounded-full px-3.5 text-[13px] font-medium sm:px-4", filter === f.key ? "bg-text text-bg" : "border border-line bg-surface text-text-2 hover:text-text")}>
-              {f.label}
+              className={cx("h-9 shrink-0 rounded-full px-4 text-[13px] font-medium", filter === f.key ? "bg-text text-bg shadow-sm" : "border border-line bg-surface text-text-2 hover:text-text")}>
+              {f.key === "banko" && <Star className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />}{f.label}
             </button>
           ))}
         </div>

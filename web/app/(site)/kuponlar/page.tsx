@@ -5,7 +5,7 @@ import { CheckCircle2, Dice5, Info, ListChecks, Save, ShieldAlert, Sparkles, Tra
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { Badge, Button, Card, CardHeader, Empty, FormError, Notice, Skeleton, cx } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, Empty, FormError, Notice, SessionError, Skeleton, cx } from "@/components/ui";
 import { ApiError, api, post } from "@/lib/api";
 import { fmtDateTime, fmtTime, pct, sb, trToday } from "@/lib/format";
 import { basket, useBasket } from "@/lib/basket";
@@ -306,7 +306,7 @@ function History() {
 }
 
 export default function CouponCenter() {
-  const { data: me, isLoading } = useMe();
+  const { data: me, isLoading, error: meError, refetch: meRetry } = useMe();
   const today = trToday();
   const [days, setDays] = useState(3);
   const [profile, setProfile] = useState<Draft["profile"]>("balanced");
@@ -347,7 +347,7 @@ export default function CouponCenter() {
         Sanal analizdir; gerçek bahis yapılmaz.
       </p>
 
-      {isLoading ? <Skeleton className="mt-6 h-40" /> : !me ? (
+      {isLoading ? <Skeleton className="mt-6 h-40" /> : meError && !me ? <div className="mt-6"><SessionError error={meError} onRetry={() => meRetry()} /></div> : !me ? (
         <Card className="mt-6"><Empty title="Kupon oluşturmak için giriş yapın" icon={<ShieldAlert className="size-5" aria-hidden />}>
           <Link href="/giris?next=/kuponlar" className="font-medium text-gold hover:underline">Giriş yapın</Link> veya <Link href="/kayit" className="font-medium text-gold hover:underline">ücretsiz hesap açın</Link>.
         </Empty></Card>

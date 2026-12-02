@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { chooseDesign, useDesign } from "@/components/design";
 import { DesignSwatch } from "@/components/DesignSwatch";
 import { DashboardGrid } from "@/components/widgets";
-import { Badge, Button, Card, CardHeader, FormError, Input, Skeleton } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, FormError, Input, SessionError, Skeleton } from "@/components/ui";
 import { api, post } from "@/lib/api";
 import { ORDER_STATUS, SUB_SOURCE, SUB_STATUS, ago, fmtDay, money } from "@/lib/format";
 import { useLogout, useMe } from "@/lib/hooks";
@@ -264,7 +264,7 @@ function DeleteAccount({ me }: { me: Me }) {
 
 export default function PanelPage() {
   const router = useRouter();
-  const { data: me, isLoading } = useMe();
+  const { data: me, isLoading, error: meError, refetch: meRetry } = useMe();
   const logout = useLogout();
   const leaving = useRef(false); // çıkışta "oturum yok → giriş" yönlendirmesi devreye girmesin
   const billing = useQuery({ queryKey: ["billing", "me"], queryFn: () => api<BillingMe>("/v1/billing/me"), enabled: !!me });
@@ -273,6 +273,7 @@ export default function PanelPage() {
     if (!isLoading && me === null && !leaving.current) router.replace("/giris?next=/panel");
   }, [isLoading, me, router]);
 
+  if (meError && !me) return <div className="py-8"><SessionError error={meError} onRetry={() => meRetry()} /></div>;
   if (isLoading || !me) return <div className="space-y-4 py-8"><Skeleton className="h-28" /><Skeleton className="h-64" /></div>;
 
   return (

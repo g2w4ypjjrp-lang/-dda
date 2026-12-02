@@ -276,6 +276,24 @@ body {
 
 .live-dot { animation: mi-pulse 1.4s ease-in-out infinite; }
 
+/* Ana sayfa maç kartları: banko kartı yumuşak parlar, "Tahmini gör" çubuğunda ışık süzülür.
+   Hareketi azalt tercihinde aşağıdaki kural animasyonları durdurur. */
+@keyframes mi-glow {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-teal) 45%, transparent), 0 6px 22px -8px color-mix(in srgb, var(--mi-teal) 55%, transparent); }
+  50% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-teal) 70%, transparent), 0 8px 30px -6px color-mix(in srgb, var(--mi-teal) 75%, transparent); }
+}
+.mi-banko-glow { animation: mi-glow 2.8s ease-in-out infinite; }
+.mi-reveal {
+  background-image: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--mi-gold) 18%, transparent) 50%, transparent 80%);
+  background-size: 220% 100%;
+  animation: mi-shimmer 3.2s ease-in-out infinite;
+}
+.mi-hero-band {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--mi-home) 22%, var(--mi-surface)) 0%, var(--mi-surface) 50%, color-mix(in srgb, var(--mi-away) 22%, var(--mi-surface)) 100%);
+}
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

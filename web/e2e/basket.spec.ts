@@ -13,6 +13,16 @@ test("maç sayfasından kupona ekle → seçimlerim → birleşik olasılık →
   grantPlan(email, "PRO");
   expect((await page.request.post("/v1/auth/login", { data: { email, password: PASSWORD }, headers: { Origin: origin } })).status()).toBe(200);
 
+  // Oturum dayanıklılığı (kullanıcı: "site atıyor"): sunucu oturum sorgusuna iki kez 503 dönse de
+  // (yeniden başlatma/yoğunluk) kullanıcı çıkmış sayılmaz; giriş sayfasına atılmaz.
+  let fails = 2;
+  await page.route("**/v1/auth/me", (route) => (fails-- > 0 ? route.fulfill({ status: 503, contentType: "application/json", body: "{}" }) : route.continue()));
+  await page.goto("/panel");
+  await expect(page.getByRole("link", { name: /Sepet Test/ }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/panel$/);
+  expect(fails).toBeLessThan(0);
+  await page.unroute("**/v1/auth/me");
+
   // Ana sayfa: her maç bir kart — skor tahmini + banko / tercih; "Sadece banko" filtresi.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Maçlar ve tahminler" })).toBeVisible();

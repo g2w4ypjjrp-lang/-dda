@@ -462,3 +462,28 @@ Matematik olarak ikisi de doğru, ama birlikte okununca çelişkili görünüyor
 - Oranlar bahis şirketi oranı değildir; kartta bu da yazar.
 
 **Test:** `test_half_extras_odds_and_chance`. API 226/226, E2E 17/17.
+
+
+## 17. "Site sürekli kullanıcıyı atıyor" düzeltmesi + daha canlı mobil tasarım
+
+**Neden atıyordu?**
+- Oturumlar veritabanında saklanıyor: site 30 gün, yönetim paneli 8 saat. Sunucu yeniden başlasa da silinmiyor.
+- Ama web tarafı, oturum sorgusu (`/v1/auth/me`) **geçici olarak** başarısız olunca kullanıcıyı "giriş yapmamış" gösteriyordu. Bu durum sunucu yeniden başlarken, yoğunken ya da bağlantı kısa süre kopunca oluşuyor.
+- Sonuç: üst menüde "Giriş / Ücretsiz başla", sayfalarda "giriş yapın" çıkıyordu. Yalnızca bir kez yeniden deneniyordu.
+
+**Düzeltme:**
+- **Yeniden deneme:** geçici hatalarda (bağlantı yok, 5xx) oturum sorgusu ~30 saniye boyunca artan aralıkla en fazla 6 kez denenir; bu sürede sayfa "yükleniyor" kalır.
+- **Çıkış yalnızca 401'de:** kullanıcı ancak sunucu açıkça "oturum yok" (401) derse çıkmış sayılır.
+- **Uzun kesintide:** "Oturumunuz kapanmadı; sunucu yanıt vermedi — yeniden deneyin" uyarısı çıkar (`SessionError`); giriş sayfasına yönlendirilmez.
+- **Üst menü:** oturum yüklenirken "Giriş" düğmesi yerine nötr bir yer tutucu gösterilir.
+- **Test:** E2E'de oturum sorgusu iki kez 503 döndürülür; kullanıcı panelde kalır ve çıkmış görünmez.
+
+**Mobil tasarım:**
+- Renkli özet şeridi: bugün maç / 7 günde maç / banko.
+- Kayarken üstte sabit kalan, yana kaydırılabilir filtreler.
+- Banko kartında yumuşak parlayan çerçeve ve köşede "BANKO" şeridi.
+- 2 saat içinde başlayacak maçta yanıp sönen "Yakında" işareti.
+- "Tahmini gör" çubuğunda süzülen ışık; açılan panelde yumuşak giriş.
+- "Hareketi azalt" ayarı açık olan cihazlarda animasyonlar durur.
+
+**Testler:** E2E 17/17 + oturum dayanıklılığı testi.

@@ -5,6 +5,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, post } from "./api";
 import type { AdminMe, Me } from "./types";
 
+/** Geçici hata mı? (ağ kopması, sunucu yeniden başlıyor: 0 / 5xx). 4xx kalıcıdır. */
+function transient(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
+/** Oturum sorgusu: sunucu kısa süre yanıt vermezse (yeniden başlatma, yoğunluk) kullanıcı "çıkmış"
+ * sayılmaz — ~30 sn boyunca artan aralıkla yeniden denenir; bu sırada sayfa "yükleniyor" kalır ve
+ * önceki oturum bilgisi korunur. Yalnızca sunucu açıkça 401 derse "giriş yapılmamış" (null). */
+const SESSION_RETRY = {
+  retry: (count: number, error: unknown) => transient(error) && count < 6,
+  retryDelay: (attempt: number) => Math.min(1000 * 2 ** attempt, 8000),
+};
+
 /** Oturum açmış kullanıcı (yoksa null). 401 hata değil, "giriş yapılmamış" demektir. */
 export function useMe() {
   return useQuery({
@@ -18,6 +31,7 @@ export function useMe() {
       }
     },
     staleTime: 60_000,
+    ...SESSION_RETRY,
   });
 }
 
@@ -32,6 +46,7 @@ export function useAdminMe() {
         throw e;
       }
     },
+    ...SESSION_RETRY,
   });
 }
 
