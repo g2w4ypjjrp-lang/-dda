@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { expectAccessible } from "./a11y";
 import { grantPlan } from "./support";
 
 const PASSWORD = "E2e-Guclu-Parola-2026";
@@ -11,6 +12,15 @@ test("maç sayfasından kupona ekle → seçimlerim → birleşik olasılık →
   expect((await page.request.post("/v1/auth/register", { data: { email, password: PASSWORD, display_name: "Sepet Test", accept_terms: true }, headers: { Origin: origin } })).status()).toBe(202);
   grantPlan(email, "PRO");
   expect((await page.request.post("/v1/auth/login", { data: { email, password: PASSWORD }, headers: { Origin: origin } })).status()).toBe(200);
+
+  // Ana sayfa "Tüm maçlar": her maç tek satır — skor tahmini + banko / tercih (PRO).
+  await page.goto("/");
+  await expect(page.getByRole("tab", { name: "Tüm maçlar" })).toHaveAttribute("aria-selected", "true");
+  const table = page.getByRole("table");
+  await expect(table.getByRole("columnheader", { name: "Skor" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Banko / tercih" })).toBeVisible();
+  await expect(table.locator("tbody tr td").filter({ hasText: /^\d+-\d+$/ }).first()).toBeVisible();
+  await expectAccessible(page, "ana sayfa: tüm maçlar tablosu");
 
   // Yayımlanmış tahmini olan, başlamamış bir maç bul (demo verisi).
   let fixtureId: number | null = null;

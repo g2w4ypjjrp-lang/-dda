@@ -347,3 +347,25 @@ Durumlar §11'deki değişikliklerden sonraki son koda göredir.
 | **Kart notu:** "Banko yalnızca maç sonucundan seçilir; testte yaklaşık 10'da 7 tuttu; oranları genellikle düşüktür." | Dürüst beklenti | `components/decision.tsx` |
 
 Karar sürümü: **4**. Eski incelemeler kendi sürüm numarasıyla saklıdır (değiştirilemez).
+
+## 12. "Her maça banko skor" — Tüm maçlar listesi (kullanıcı isteği)
+
+Ana sayfada varsayılan sekme artık **Tüm maçlar**. Önümüzdeki 7 günün her maçı tek satırda gösterilir: saat, maç, **skor tahmini**, **banko / tercih** ve karar.
+
+| Maç durumu | Satırda ne yazar |
+|---|---|
+| Güçlü favori var (maç sonucu ≥ %65) | **Banko:** "Maç sonucu: 1/X/2" (vurgulu) |
+| Biraz zayıf (%60–65) | **Aday:** seçim |
+| Güçlü favori yok | **Tercih:** en güçlü bahis (banko diye etiketlenmez) |
+| Hiçbiri yeterince güçlü değil | "Net tercih yok" |
+| Tahmin yayımlanmamış | "Tahmin yok" ve nedeni; ör. "Modeller arasında büyük fark", "Maç verisi güncel değil" |
+
+Skor tahmini, tahmini yayımlanan her maçta verilir. Banko ise **zorla her maça verilmez**: gerçek veride bankoların ~10'da 7'si, banko olmayan "en güçlü tercih"lerin ~%64'ü tuttu. Her maça "banko" demek, bu ayrımı yok eder.
+
+Sunucu tarafı (`GET /v1/predictions/upcoming`):
+- `skipped`: tahmini olmayan maçlar ve nedenleri.
+- `limit` en fazla 200.
+
+Testler:
+- `test_upcoming_strongest_picks_respect_plan`
+- E2E `basket.spec.ts` (tablo ve erişilebilirlik)

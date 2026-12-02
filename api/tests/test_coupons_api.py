@@ -343,6 +343,34 @@ async def test_upcoming_strongest_picks_respect_plan(
         }  # fmt: skip
         assert dec["verdict"] in ("BANKO", "ADAY", "ELE")
         assert "-" in dec["score"] and "%" not in str(dec)
+        assert d["skipped"] == []  # lig takipte değil (is_active yok)
+        # Her maç listelenir: tahmini yayımlanmamış maçlar nedeniyle "skipped" içinde.
+        comp, season, version, teams = sql.execute(
+            "SELECT c.id, s.id, p.model_version_id, array[f.home_team_id, f.away_team_id] FROM football_fixtures f"
+            " JOIN football_seasons s ON s.id = f.season_id JOIN football_competitions c ON c.id = s.competition_id"
+            " JOIN ml_predictions p ON p.fixture_id = f.id LIMIT 1"
+        ).fetchone()
+        sql.execute("UPDATE football_competitions SET is_active = true WHERE id = %s", (comp,))
+        extra = []
+        for k in (10, 11):
+            extra.append(sql.execute(
+                "INSERT INTO football_fixtures (provider, external_id, season_id, kickoff_at, status,"
+                " home_team_id, away_team_id, fetched_at) VALUES ('test', %s, %s, %s, 'scheduled', %s, %s, %s) RETURNING id",
+                (str(k), season, NOW + timedelta(hours=k), teams[0], teams[1], NOW),
+            ).fetchone()[0])  # fmt: skip
+        sql.execute(
+            "INSERT INTO ml_predictions (fixture_id, model_version_id, created_at, kickoff_at, status, reliability,"
+            " features, feature_hash, data_snapshot, abstain_reasons) VALUES (%s,%s,%s,%s,'abstained','low','{}',%s,'{}',%s)",
+            (extra[0], version, NOW - timedelta(hours=1), NOW + timedelta(hours=10), "c" * 64,
+             json.dumps([{"code": "stale_data", "message": "Maç verisi güncel değil"}])),
+        )  # fmt: skip
+        d = (await c.get("/v1/predictions/upcoming?days=2&limit=200")).json()
+        skipped = {x["fixture_id"]: x["reason"] for x in d["skipped"]}
+        assert skipped == {
+            extra[0]: "Maç verisi güncel değil",
+            extra[1]: "Henüz tahmin yazılmadı (bu ligde eğitilmiş model yok ya da veri bekleniyor).",
+        }
+        assert d["total"] == 4  # yayımlanmış tahminler ayrı; skor/banko uydurulmaz
     # Başlamış maç listelenmez.
     clock.now = NOW + timedelta(hours=3, minutes=30)
     async with new_client(app) as c:

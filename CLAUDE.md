@@ -112,6 +112,7 @@ Bulgular: MS olasılıkları kalibre, 2.5/KG aşırı emin; model Pinnacle kapan
 Kullanıcı kararı: banko YALNIZCA maç sonucu (≥ %65; ADAY ≥ %60), 1.5 Üst / 3.5 Alt / çifte şans / yarı 0.5–1.5 çizgileri
 ve alternatif skor YOK; otomatik seçim ve kupon `coupons.engine.STRONG_PICKS` (MS, 2.5, KG). Eşik değiştirmek = yeni
 ölçüm (seçim + ayrı doğrulama dönemi), tahminle değil. Bayat veri düzeltmesi: `pipeline` yinelemeyi maçın son kaydına göre
-yapar; zamanlayıcı 2–7 gün sonrasını 6 saatte bir tazeler (`fixtures-d2..d7`).
+yapar; zamanlayıcı 2–7 gün sonrasını 6 saatte bir tazeler (`fixtures-d2..d7`). Ana sayfa varsayılanı "Tüm maçlar"
+tablosu (`components/upcoming.tsx` → `AllMatchesTable`; API `upcoming.skipped`): her maç skor + banko/aday/tercih; banko zorlanmaz.
 
 Kod saklama: kullanıcı her faz sonunda ZIP ister; GitHub'a yalnızca istediğinde yüklenir.

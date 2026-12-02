@@ -5,7 +5,7 @@
 // kendiliğinden yenilenir; geri sayım canlı akar. Olasılıklar modelin olasılığıdır, oran değildir.
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Flame, Radio } from "lucide-react";
+import { ArrowRight, Flame, List, Radio } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -27,7 +27,16 @@ export interface UpcomingItem {
   one_x_two: { home: number; draw: number; away: number };
   favourite: { pick: "1" | "X" | "2"; probability: number };
   pick: { market: string; pick: string; label: string; probability: number };
-  decision?: { play: boolean; verdict: "BANKO" | "ADAY" | "ELE"; candidate: string | null; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string };
+  decision?: { play: boolean; verdict: "BANKO" | "ADAY" | "ELE"; candidate: string | null; banko: string; score: string; btts: string; first_half: string; second_half: string; total: string; result?: string; best_bet?: string; risk?: string };
+}
+export interface SkippedItem {
+  fixture_id: number;
+  kickoff_at: string;
+  kickoff_local: string;
+  home: string;
+  away: string;
+  competition: { id: number; name: string };
+  reason: string;
 }
 export interface Upcoming {
   days: number;
@@ -37,6 +46,7 @@ export interface Upcoming {
   plan: string;
   items: UpcomingItem[];
   total: number;
+  skipped?: SkippedItem[];
   disclaimer: string;
 }
 
@@ -44,7 +54,7 @@ const REL = { high: { tone: "teal", label: "Güvenilirlik yüksek" }, medium: { 
 const REL_W = { high: 1, medium: 0.95, low: 0.85 } as const;
 const VERDICT_RANK = { BANKO: 2, ADAY: 1, ELE: 0 } as const;
 
-export function useUpcoming(days = 7, limit = 60) {
+export function useUpcoming(days = 7, limit = 200) {
   return useQuery({
     queryKey: ["upcoming", days, limit],
     queryFn: () => api<Upcoming>(`/v1/predictions/upcoming?days=${days}&limit=${limit}`),
@@ -126,11 +136,107 @@ function PickCard({ it, now }: { it: UpcomingItem; now: number }) {
   );
 }
 
+/** Banko varsa banko; yoksa aday; yoksa en güçlü tercih (banko diye etiketlenmez). */
+function pickText(it: UpcomingItem): { text: string; kind: "banko" | "aday" | "tercih" | "yok" } {
+  const d = it.decision;
+  if (!d) return { text: it.pick.label, kind: "tercih" };
+  if (d.verdict === "BANKO") return { text: d.banko, kind: "banko" };
+  if (d.candidate) return { text: d.candidate, kind: "aday" };
+  if (d.best_bet && d.best_bet !== "ELE") return { text: d.best_bet, kind: "tercih" };
+  return { text: "Net tercih yok", kind: "yok" };
+}
+
+/** Her maç tek satır: skor tahmini + banko / tercih. Tahmini olmayan maç da nedeniyle listelenir. */
+function AllMatchesTable({ items, skipped, basic }: { items: UpcomingItem[]; skipped: SkippedItem[]; basic: boolean }) {
+  type Row = { kind: "pred"; it: UpcomingItem } | { kind: "skip"; it: SkippedItem };
+  const rows: Row[] = [
+    ...items.map((it) => ({ kind: "pred" as const, it })),
+    ...skipped.map((it) => ({ kind: "skip" as const, it })),
+  ].sort((a, b) => a.it.kickoff_at.localeCompare(b.it.kickoff_at));
+  let lastDay = "";
+  const bankos = items.filter((i) => i.decision?.verdict === "BANKO").length;
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-[12.5px] text-text-2">
+        <span><strong className="text-text">{rows.length}</strong> maç · <strong className="text-text">{items.length}</strong> tahmin · <strong className="text-gold">{bankos}</strong> banko</span>
+        <span>Banko yalnızca maç sonucundan ve yeterince güçlüyse verilir; diğer maçlarda en güçlü tercih yazılır.</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-[13px]">
+          <thead>
+            <tr className="text-left text-[11.5px] uppercase tracking-[0.08em] text-text-2">
+              <th className="px-4 py-2 font-medium">Saat</th>
+              <th className="px-2 py-2 font-medium">Maç</th>
+              <th className="px-2 py-2 font-medium">Skor</th>
+              <th className="px-2 py-2 font-medium">Banko / tercih</th>
+              <th className="px-4 py-2 text-right font-medium">Karar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const day = localDay(r.it.kickoff_local);
+              const head = day !== lastDay;
+              lastDay = day;
+              const match = (
+                <Link href={`/maclar/${r.it.fixture_id}`} className="hover:underline">
+                  <span className="font-medium text-text">{r.it.home} – {r.it.away}</span>
+                  <span className="block text-[11.5px] text-muted">{r.it.competition.name}</span>
+                </Link>
+              );
+              const p = r.kind === "pred" ? pickText(r.it) : null;
+              return (
+                <FragmentRow key={`${r.kind}-${r.it.fixture_id}`} head={head ? dayLabel(day) : null}>
+                  <td className="num px-4 py-2.5 align-top text-text-2">{fmtTime(r.it.kickoff_at)}</td>
+                  <td className="px-2 py-2.5 align-top">{match}</td>
+                  {r.kind === "pred" ? (
+                    <>
+                      <td className="num px-2 py-2.5 align-top text-[15px] font-bold text-text">
+                        {r.it.decision ? r.it.decision.score : <span className="text-[12px] font-normal text-muted">{basic ? "PRO paket" : "—"}</span>}
+                      </td>
+                      <td className={cx("px-2 py-2.5 align-top font-semibold", p!.kind === "banko" ? "mi-neon-num text-gold" : p!.kind === "yok" ? "text-muted" : "text-text")}>
+                        {p!.kind === "aday" ? `Aday: ${p!.text}` : p!.kind === "tercih" ? `Tercih: ${p!.text}` : p!.text}
+                      </td>
+                      <td className="px-4 py-2.5 text-right align-top">
+                        <span className={cx("rounded px-2 py-0.5 text-[11.5px] font-bold", r.it.decision?.verdict === "BANKO" ? "bg-teal-soft text-teal" : r.it.decision?.verdict === "ADAY" ? "bg-amber-soft text-amber" : "bg-surface-3 text-text-2")}>
+                          {r.it.decision?.verdict ?? "—"}
+                        </span>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-2 py-2.5 align-top text-muted">—</td>
+                      <td className="px-2 py-2.5 align-top text-[12px] text-text-2">Tahmin yok: {r.it.reason}</td>
+                      <td className="px-4 py-2.5 text-right align-top"><span className="rounded bg-surface-3 px-2 py-0.5 text-[11.5px] font-bold text-text-2">ELE</span></td>
+                    </>
+                  )}
+                </FragmentRow>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function FragmentRow({ head, children }: { head: string | null; children: React.ReactNode }) {
+  return (
+    <>
+      {head && (
+        <tr className="border-t border-line bg-bg-elevated">
+          <th colSpan={5} scope="colgroup" className="px-4 py-1.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.1em] text-text-2">{head}</th>
+        </tr>
+      )}
+      <tr className="border-t border-line">{children}</tr>
+    </>
+  );
+}
+
 /** Ana sayfa: sıradaki maçlar ve en güçlü seçimler. */
 export function UpcomingPicks() {
   const q = useUpcoming();
   const now = useNow();
-  const [mode, setMode] = useState<"soon" | "strong">("soon");
+  const [mode, setMode] = useState<"soon" | "strong" | "all">("all");
   const d = q.data;
   const items = d?.items ?? [];
   const todayLeft = items.filter((i) => localDay(i.kickoff_local) === d?.today).length;
@@ -164,7 +270,7 @@ export function UpcomingPicks() {
           )}
         </div>
         <div className="flex gap-1.5" role="tablist" aria-label="Sıralama">
-          {([["soon", "En yakın", Radio], ["strong", "En güçlü", Flame]] as const).map(([k, label, Icon]) => (
+          {([["soon", "En yakın", Radio], ["strong", "En güçlü", Flame], ["all", "Tüm maçlar", List]] as const).map(([k, label, Icon]) => (
             <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)}
               className={cx("inline-flex h-9 items-center gap-1.5 rounded-ctl px-3.5 text-[12.5px] font-medium", mode === k ? "bg-text text-bg" : "border border-line bg-surface text-text-2 hover:text-text")}>
               <Icon className="size-3.5" aria-hidden />{label}
@@ -177,6 +283,8 @@ export function UpcomingPicks() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-72" />)}</div>
       ) : q.isError ? (
         <Card><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
+      ) : mode === "all" ? (
+        <AllMatchesTable items={items} skipped={d?.skipped ?? []} basic={!!basic} />
       ) : items.length === 0 ? (
         <Card><Empty title="Önümüzdeki 7 günde yayımlanmış tahmin yok">Takip edilen liglerde yaklaşan maçların tahminleri yazıldıkça burada görünür. Model yeterli veri olmayan maçlarda tahmin vermez.</Empty></Card>
       ) : (

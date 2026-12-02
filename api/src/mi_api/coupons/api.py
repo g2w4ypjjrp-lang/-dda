@@ -229,6 +229,60 @@ async def _candidates(
     ]
 
 
+async def _skipped(
+    db: AsyncSession, *, start: datetime, end: datetime, now: datetime, limit: int
+) -> list[dict[str, Any]]:
+    """Takip edilen liglerde, pencerede başlamamış ama tahmini yayımlanmamış maçlar ve nedeni."""
+    rows = (
+        await db.execute(
+            select(Fixture, Home, Away, Competition)
+            .join(Home, Home.id == Fixture.home_team_id)
+            .join(Away, Away.id == Fixture.away_team_id)
+            .join(Season, Season.id == Fixture.season_id)
+            .join(Competition, Competition.id == Season.competition_id)
+            .where(
+                Competition.is_active.is_(True),
+                Fixture.status.in_(("scheduled", "tbd")),
+                Fixture.kickoff_at >= max(start, now + KICKOFF_MARGIN),
+                Fixture.kickoff_at < end,
+            )
+            .order_by(Fixture.kickoff_at)
+        )
+    ).all()
+    if not rows:
+        return []
+    latest = {
+        p.fixture_id: p
+        for p in (
+            await db.scalars(
+                select(Prediction)
+                .ext(distinct_on(Prediction.fixture_id))
+                .where(Prediction.fixture_id.in_([fx.id for fx, *_ in rows]))
+                .order_by(Prediction.fixture_id, Prediction.created_at.desc(), Prediction.id.desc())
+            )
+        ).all()
+    }
+    out: list[dict[str, Any]] = []
+    for fx, h, a, c in rows:
+        p = latest.get(fx.id)
+        if p is not None and p.status == "published":
+            continue
+        reasons = (
+            [str(r.get("message")) for r in (p.abstain_reasons or []) if r.get("message")]
+            if p
+            else []
+        )
+        reason = (
+            reasons[0]
+            if reasons
+            else "Model bu maç için tahmin yayımlamadı."
+            if p
+            else "Henüz tahmin yazılmadı (bu ligde eğitilmiş model yok ya da veri bekleniyor)."
+        )
+        out.append({**_info(fx, h, a, c), "reason": reason})
+    return out[:limit]
+
+
 def _draft(legs: list[tuple[Candidate, str, str, float]], profile: str) -> dict[str, Any]:
     engine_legs = [
         Leg(c.fixture_id, market(code, pick), c.probabilities) for c, code, pick, _ in legs
@@ -473,9 +527,12 @@ def create_coupons_router() -> APIRouter:
         services: ServicesDep,
         user: OptionalUserDep,
         days: Annotated[int, Query(ge=1, le=7)] = 3,
-        limit: Annotated[int, Query(ge=1, le=60)] = 24,
+        limit: Annotated[int, Query(ge=1, le=200)] = 24,
     ) -> dict[str, Any]:
         """Henüz başlamamış maçların yayımlanmış tahminleri ve her maçın en olası seçimi.
+
+        ``skipped``: aynı penceredeki tahmini yayımlanmamış maçlar ve nedeni (her maç listelenir;
+        model veri yetersizse skor/banko uydurulmaz).
 
         Bugün başlamamış maç kalmadıysa sıradaki maç günleri gösterilir ("bugün maç yok" boş sayfa
         yerine). Seçim yalnızca paketin açtığı piyasalardan yapılır (kontrol sunucuda)."""
@@ -512,7 +569,13 @@ def create_coupons_router() -> APIRouter:
                         "candidate": (d.get("candidate") or {}).get("value"),
                         **{k: d["decisions"][k]["value"] for k in d["decisions"]},
                     }
-        first = min((c.info["kickoff_at"] for c in candidates), default=None)
+        skipped = await _skipped(
+            db, start=start, end=start + timedelta(days=days), now=now, limit=limit
+        )
+        first = min(
+            [c.info["kickoff_at"] for c in candidates] + [x["kickoff_at"] for x in skipped],
+            default=None,
+        )
         return {
             "days": days,
             "today": now.astimezone(TR).date().isoformat(),
@@ -523,6 +586,7 @@ def create_coupons_router() -> APIRouter:
             "plan": access.plan,
             "items": items[:limit],
             "total": len(items),
+            "skipped": skipped,
             "disclaimer": DISCLAIMER,
         }
 
